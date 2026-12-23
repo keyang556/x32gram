@@ -1,0 +1,7 @@
+export function demoAdapter() {
+ const dialogs=[{id:'1',name:'測試群組',unread:2,type:'group'},{id:'2',name:'我的收藏',unread:0,type:'user'},{id:'3',name:'測試好友',unread:1,type:'user'}];
+ const now=Math.floor(Date.now()/1000);
+ const histories={'1':Array.from({length:36},(_,i)=>({id:i+1,sender:i%3===0?'我':i%2?'小美':'小明',text:i===31?'請看附件，這是測試檔案。':i===32?'回覆測試檔案':`這是第 ${i+1} 則測試訊息`,date:now-(36-i)*60,out:i%3===0,replyTo:i===32?32:null,file:i===31?{name:'report.txt',size:22,kind:'文件'}:null})), '2':[{id:101,sender:'我',text:'自己的筆記',date:now,out:true}],'3':[{id:201,sender:'測試好友',text:'你好！',date:now,out:false}]};
+ const list=id=>histories[id] ||= [];
+ return {demo:true,account:'離線示範（無網路）',dialogs:async()=>dialogs.map(x=>({...x})),messages:async(id,before=0)=>list(id).filter(m=>!before||m.id<before).slice(-20),markRead:async(id)=>{dialogs.find(d=>d.id===id).unread=0},send:async(id,text,file,replyTo,progress)=>{if(file)progress(1);const m={id:Math.max(0,...list(id).map(x=>x.id))+1,sender:'我',text,date:Math.floor(Date.now()/1000),out:true,replyTo,file:file?{name:file.name,size:file.size,kind:'文件',blob:file}:null};list(id).push(m);return m},edit:async(id,mid,text)=>{const m=list(id).find(x=>x.id===mid);m.text=text;return {...m}},remove:async(id,mid)=>{histories[id]=list(id).filter(m=>m.id!==mid)},download:async(m,progress)=>{progress(1);return m.file.blob||new Blob(['OpenChat demo file\n'])},logout:async()=>{},subscribe:()=>()=>{}};
+}
