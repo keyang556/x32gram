@@ -1,0 +1,8 @@
+// Only for local, synthetic-demo accessibility testing. Normal builds delete these extra files.
+const fs=require('node:fs');
+let html=fs.readFileSync('dist/index.html','utf8');
+html=html.replace('</footer>','<div id="axeHarness"><button id="runAxe" type="button">執行 WCAG 2.2 AA 自動掃描</button><p id="axeSummary" role="status"></p><pre id="axeResults"></pre></div></footer>');
+html=html.replace('</body>','<script src="./axe.min.js" defer></script><script src="./audit.js" defer></script></body>');
+fs.writeFileSync('dist/accessibility-audit.html',html);
+fs.copyFileSync(require.resolve('axe-core/axe.min.js'),'dist/axe.min.js');
+fs.writeFileSync('dist/audit.js',`async function runAudit(){document.getElementById('axeSummary').textContent='Scanning…';const result=await axe.run({exclude:[['#axeHarness']]},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});document.getElementById('axeSummary').textContent='Violations: '+result.violations.length+'; incomplete: '+result.incomplete.length+'; passes: '+result.passes.length;document.getElementById('axeResults').textContent=JSON.stringify({violations:result.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})),incomplete:result.incomplete.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))},null,2)}document.getElementById('runAxe').addEventListener('click',runAudit);let timer;const observer=new MutationObserver(()=>{clearTimeout(timer);if(document.querySelector('dialog[open]'))timer=setTimeout(runAudit,200)});for(const dialog of document.querySelectorAll('dialog'))observer.observe(dialog,{attributes:true,attributeFilter:['open']});`);

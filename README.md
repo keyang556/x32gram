@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha
+# x32gram — 0.1.0 alpha 2
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no persisted session or analytics. This is not a security-audited release; use an isolated test account first.
 
@@ -51,3 +51,7 @@ Chrome local preview: opened offline demo with Enter; keyboard focus moved 36 �
 
 x32gram 是以鍵盤優先設計的非官方 Telegram 網頁客戶端，使用持續維護的 GramJS 相容 fork Teleproto。先執行離線示範：聊天列表可按 Enter 開啟，訊息以↑↓逐則導覽，按到目前最舊一則時再按↑自動載入較舊訊息，Shift+F10 開啟操作。正式登入仍需測試帳號實測。GitHub Pages 與 Cloudflare Workers 靜態資源部署均不需要資料庫。
 本專案採 GPL-3.0 授權，Teleproto 等第三方依賴維持各自的授權。
+
+## Alpha 2 accessibility review
+
+See [AGENTS.md](AGENTS.md) for the repository-wide development contract using Community-Access/accessibility-agents and [ACCESSIBILITY.md](ACCESSIBILITY.md) for the actual findings, browser checks, and axe-core results. Alpha 2 fixes accessible name/visible label mismatches, modal focus loops, form errors and polite status updates. Run `npm run audit:prepare` for a local-only, synthetic-demo scan; use `npm run build` again before publishing. No formal WCAG or Web K parity claim is made.

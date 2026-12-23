@@ -8,9 +8,9 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 2</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
-<p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+<p id="status" role="status"></p>
 <p id="error" role="alert"></p>
 <section id="welcome" aria-labelledby="loginTitle">
 <h2 id="loginTitle">開始使用</h2>
@@ -18,10 +18,10 @@
 <button id="demoBtn" type="button">開啟離線示範</button>
 <details id="realLogin"><summary>使用自己的 Telegram API 應用程式（實驗）</summary>
 <p>請在 <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">my.telegram.org（新分頁）</a> 建立自己的 API 應用程式。下列資訊直接由瀏覽器與 Telegram 通訊，不經本站伺服器。請不要使用他人的 API ID。</p>
-<form id="login" autocomplete="off">
-<label for="apiId">API ID</label><input type="text" id="apiId" inputmode="numeric" required pattern="[0-9]+" autocomplete="off">
-<label for="apiHash">API hash</label><input id="apiHash" type="password" required pattern="[0-9a-fA-F]{32}" autocomplete="off" spellcheck="false">
-<label for="phone">電話號碼（含國碼，例如 +886）</label><input type="tel" id="phone" required autocomplete="off">
+<form id="login" autocomplete="off" novalidate>
+<label for="apiId">API ID（必填）</label><input type="text" id="apiId" inputmode="numeric" required pattern="[0-9]+" autocomplete="off" aria-describedby="apiIdError"><p id="apiIdError" class="fieldError"></p>
+<label for="apiHash">API hash（必填）</label><input id="apiHash" type="password" required pattern="[0-9a-fA-F]{32}" autocomplete="off" spellcheck="false" aria-describedby="apiHashHint apiHashError"><p id="apiHashHint" class="hint">32 個十六進位字元。</p><p id="apiHashError" class="fieldError"></p>
+<label for="phone">電話號碼（必填，含國碼，例如 +886）</label><input type="tel" id="phone" required autocomplete="off" aria-describedby="phoneError"><p id="phoneError" class="fieldError"></p>
 <button id="loginBtn" type="submit">連線至 Telegram</button>
 </form></details>
 </section>
@@ -30,9 +30,9 @@
 <div class="layout">
 <nav aria-labelledby="chatsTitle" id="chatsPane">
 <h2 id="chatsTitle">聊天列表</h2>
-<label for="filter">篩選已載入聊天</label><input type="search" id="filter">
-<p id="chatHint">上下鍵選擇聊天，Enter 開啟。向右鍵開啟並移至訊息。</p>
-<ul id="chatList" role="list" class="items" aria-describedby="chatHint"></ul>
+<label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList">
+<p id="chatCount"></p><p id="chatHint">上下鍵選擇聊天，Enter 開啟。向右鍵開啟並移至訊息。</p>
+<ul id="chatList" role="list" class="items" aria-label="已載入聊天" aria-describedby="chatHint"></ul>
 <button id="moreChats" type="button">載入更多聊天</button>
 </nav>
 <section id="conversation" aria-labelledby="conversationTitle">
@@ -43,18 +43,19 @@
 <div class="bar"><button id="older" type="button">載入較舊訊息</button><button id="prev" type="button">上一則訊息</button><button id="next" type="button">下一則訊息</button><button id="actions" type="button">目前訊息操作</button></div>
 <p id="selectionStatus"></p>
 <ol id="history" role="list" class="items messages" aria-label="聊天訊息，從舊到新" aria-describedby="messageHint"></ol>
-<div id="sponsors" aria-label="贊助訊息"></div>
+<section id="sponsors" aria-label="贊助訊息" hidden></section>
 <form id="composer"><p id="replyInfo" hidden></p><button id="cancelReply" type="button" hidden>取消回覆或編輯</button>
-<label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="composeHint"></textarea>
+<label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="composeHint replyInfo messageTextError"></textarea>
 <p id="composeHint">Ctrl+Enter 傳送，Enter 換行。編輯框按 Escape 回到最近瀏覽訊息，不會傳送。</p>
-<label for="attachment">選擇附件（選填，最多 25 MiB）</label><input id="attachment" type="file">
-<div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText"></span></div>
+<p id="messageTextError" class="fieldError"></p><label for="attachment">選擇附件（選填，最多 25 MiB）</label><input id="attachment" type="file" aria-describedby="attachmentError"><p id="attachmentError" class="fieldError"></p>
+<div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText" aria-hidden="true"></span></div>
 <button id="send" type="submit">傳送</button></form>
 </div></section></div></section>
 </main>
-<dialog id="actionsDialog" aria-labelledby="actionsTitle"><h2 id="actionsTitle">訊息操作</h2><p id="actionSummary"></p><div id="actionButtons" class="dialogButtons"></div><button id="closeActions" type="button">關閉</button></dialog>
+<dialog id="actionsDialog" aria-labelledby="actionsTitle" aria-describedby="actionSummary"><h2 id="actionsTitle">訊息操作</h2><p id="actionSummary"></p><div id="actionButtons" class="dialogButtons"></div><button id="closeActions" type="button">關閉</button></dialog>
 <dialog id="authDialog" aria-labelledby="authTitle"><form id="authStep" autocomplete="off"><h2 id="authTitle">Telegram 登入</h2><label id="authLabel" for="authValue">登入驗證</label><input id="authValue" type="password" autocomplete="off" required><button type="submit">確認</button><button id="cancelAuth" type="button">取消登入</button></form></dialog>
-<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
+<dialog id="confirmDialog" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmDescription"><h2 id="confirmTitle">確認操作</h2><p id="confirmDescription"></p><div class="bar"><button id="cancelConfirm" type="button" autofocus>取消</button><button id="acceptConfirm" type="button">確認</button></div></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
 <footer><p><a href="https://github.com/keyang556/x32gram" target="_blank" rel="noopener noreferrer">GitHub 原始碼（新分頁）</a> · 實驗版 · 支援本機測試與靜態主機部署。尚未完成通話及所有 Telegram 功能。</p></footer>
 <script src="./app.js" defer></script>
 </body></html>

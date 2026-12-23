@@ -8,3 +8,28 @@ This is a test plan, not a validated claim of parity.
 5. Test incoming/edited/deleted updates with focus in old message, input or another dialogue. Older page/load and new message must not unexpectedly move focus. Confirm read states and no false announcements.
 6. Test 2FA, logout, actual direct WebSocket login on test accounts only, attachment transfer reporting, protected content, and real channel ads. Verify every network destination. Do not publish a public login page before real account and security review.
 7. Visible focus, 200/400% zoom, high contrast, touch targets, readable mobile layout, no horizontal clipping; test native dialogs and focus restoration. 
+
+## Alpha 2 review — 2026-12-24
+
+Guidance: [Community-Access/accessibility-agents](https://github.com/Community-Access/accessibility-agents), revision `a538edc9edfb98cdd8bae96d6b79542874b478f7`. Applied the accessibility-lead decision matrix and ARIA, keyboard, headings, forms, contrast, modal, and live-region checklists directly. This is a targeted manual review with axe-core evidence, not a separate specialist-agent audit or certification.
+
+### Findings and fixes
+
+| Criterion | Finding | Change |
+| --- | --- | --- |
+| 2.5.3 AA | Axe serious: the previous chat/message `aria-label` contained the text in a different order than the visible label (21 nodes in the first demo scan). | Native button content now supplies the accessible name in identical reading order, including sender, text, file name and size, reply context, time and edit state. |
+| 2.4.3 A, 2.1.2 A | Tab at the last modal action moved to browser chrome instead of wrapping. | Explicit Tab and Shift+Tab wrapping only inside the active native modal; Escape restores the original trigger. |
+| 3.3.1 A, 3.3.2 A, 3.3.3 AA | Form validation errors weren't associated with the invalid control. | Visible required indicators, inline error messages, `aria-describedby` and `aria-invalid`; focus the first error. |
+| 4.1.3 AA | Chat filter result counts lacked an announcement; high-frequency transfer callbacks could repeatedly speak the same percent. | Debounced count and incoming-message announcements; transfer reports only new ten-percent buckets and retains named native progress. |
+| 2.4.3 A | Refreshing the chat list recreated focused rows despite unchanged IDs. | Stable DOM rows and roving focus; preserve current chat and selected message. |
+| 2.5.8 AA, 1.4.10 AA | Small controls and long content can make narrow layouts difficult. | Apply 44px-equivalent minimum button height, wrapping and shrinking, visible focus styles. Reflow/zoom still need manual testing. |
+
+### Automated scans and interaction evidence
+
+Used axe-core 4.14.1 on local Chrome with the WCAG 2.0, 2.1, 2.2 level A/AA rules. All scans used synthetic demo data only. After remediation: initial page 0 violations / 23 passed rules; login error state 0 / 26; chat conversation 0 / 27 (also after loading 36 messages); message action modal 0 / 14; delete confirmation 0 / 17; help modal 0 / 16. Incomplete automated rules: 0 for these scans. Counts are applicable rules, not WCAG criteria or conformance percentages.
+
+Manual browser checks: empty form focuses API ID with associated error description; blank composer does not send; focus moves from message 17 to message 16 across older-page boundary; native accessible names include report.txt and quoted sender; cancel-confirm defaults to Cancel and preserves the original message and focus; Tab/Shift+Tab wraps inside the actions dialog; help dialog opens on title and returns to help button. Actual NVDA, Narrator, JAWS and TalkBack testing, mobile reflow and live account tests are outstanding. Web K parity has not been established.
+
+### Repeat the scan locally
+
+Run `npm ci`, then `npm run audit:prepare`, and serve dist as described in README. Open accessibility-audit.html, start the offline demo, and choose the scan button; modal opening automatically scans its visible dialog. Do not enter real credentials or scan actual user chats in the harness. The ordinary `npm run build` recreates dist without the audit harness; always use the regular build for publishing. Automated checks supplement but do not replace assistive technology testing.
