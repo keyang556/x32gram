@@ -1,6 +1,6 @@
 import {createCallController} from './calls/controller.mjs';
 import {authorizeSession} from './remember-session.mjs';
-import {normalizeFolders,canForwardMessage,missingFolderPeerIds} from './chat-folders.mjs';
+import {normalizeFolders,canForwardMessage,missingFolderPeerIds,scanDialogBatches} from './chat-folders.mjs';
 import {messageLinks} from './message-links.mjs';
 import {Buffer} from 'buffer';
 import {accountUploadBytes,BIG_FILE_BYTES,uploadParts,writeDownload,abortIfRequested} from './file-transfers.mjs';
@@ -81,7 +81,7 @@ async function connectedAdapter(client,me){
     return normalizeFolders(result.filters,p=>{const id=String(p.className==='InputPeerSelf'?selfId:utils.getPeerId(p));folderInputPeers.set(id,p);return id;});
    },
    folderPeers:async(folder,loaded)=>{
-    const missing=missingFolderPeerIds(folder,loaded).filter(id=>folderInputPeers.has(id)),extra=[];
+    const missing=missingFolderPeerIds(folder,loaded).filter(id=>folderInputPeers.has(id)),extra=[];let incomplete=false;
     for(let i=0;i<missing.length;i+=50){
      const peers=missing.slice(i,i+50).map(id=>new Api.InputDialogPeer({peer:folderInputPeers.get(id)}));
      // A peer's permissions remain authoritative; unavailable/missing dialogs
@@ -97,10 +97,16 @@ async function connectedAdapter(client,me){
        const isChannel=['Channel','ChannelForbidden'].includes(entity.className);
        extra.push(formatDialog({id,entity,inputEntity,dialog:d,pinned:!!d.pinned,unreadCount:d.unreadCount,message,isUser:entity.className==='User',isChannel,isGroup:entity.className==='Chat'||entity.className==='ChatForbidden'||isChannel&&!!entity.megagroup}));
       }
-     }catch{} // server may reject deleted or inaccessible explicit peers
+     }catch{incomplete=true;} // don't advertise complete when an explicit lookup fails
     }
-    return extra;
+    extra.incomplete=incomplete;return extra;
    },
+   scanDialogs:()=>scanDialogBatches(async function*(folder){
+    // Teleproto's RequestIter advances its MTProto offset and deduplicates.
+    // Pace its sequential GetDialogs requests; do not restart the prefix.
+    const iterator=client.iterDialogs({folder,ignoreMigrated:true});iterator.waitTime=0.35;
+    for await(const d of iterator)yield formatDialog(d);
+   }),
    dialogs:async(limit,folder=0)=>Array.from(await client.getDialogs({limit,folder,ignoreMigrated:true})).map(formatDialog),
    messages:async(id,before=0)=>Array.from(await client.getMessages(peer(id),{limit:30,...(before?{offsetId:before}:{})})).filter(m=>m?.id).map(m=>normalize(m,map.get(id))).sort((a,b)=>a.id-b.id),
    markRead:async(id,mid)=>client.markAsRead(peer(id),mid),
@@ -124,6 +130,17 @@ async function connectedAdapter(client,me){
     signal?.addEventListener('abort',()=>{onProgress.isCanceled=true},{once:true});
     return normalize(await client.sendFile(peer(id),{file:input,caption:text,replyTo,forceDocument:true,
      formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeFilename({fileName:file.name})]}),map.get(id));
+   },
+   sendVoice:async(id,prepared,replyTo,progress,signal)=>{
+    abortIfRequested(signal);
+    if(!prepared?.blob?.size||prepared.blob.size>Math.min(uploadLimit,16*1024*1024)||prepared.blob.type!=='audio/ogg'||!Number.isInteger(prepared.duration)||prepared.duration<1||prepared.duration>602)throw Error('VOICE_FILE_INVALID');
+    const file=new File([prepared.blob],'voice.ogg',{type:'audio/ogg'});
+    const onProgress=value=>{onProgress.isCanceled=!!signal?.aborted;progress(value);};
+    signal?.addEventListener('abort',()=>{onProgress.isCanceled=true},{once:true});
+    // Teleproto infers audio/ogg from the .ogg extension; forceDocument must
+    // remain false so Telegram receives a voice-note attribute, not forceFile.
+    return normalize(await client.sendFile(peer(id),{file,caption:'',replyTo,voiceNote:true,forceDocument:false,
+     formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeAudio({duration:prepared.duration,voice:true})]}),map.get(id));
    },
    edit:async(id,mid,text)=>normalize(await client.editMessage(peer(id),{message:mid,text,formattingEntities:[]}),map.get(id)),
    remove:async(id,mid)=>client.deleteMessages(peer(id),[mid],{revoke:false}),

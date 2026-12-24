@@ -6,4 +6,4 @@ const html=fs.readFileSync('dist/index.html','utf8').replace('./app.css','./app.
 fs.writeFileSync('dist/index.html',html);
 fs.writeFileSync('dist/deployment-config.'+version+'.js','window.__X32GRAM_APP_CONFIG__ = '+JSON.stringify(config)+';\n');
 console.log(config?'Application credentials configured for public browser use.':'Bring-your-own application credentials build.');
-webpack(require('../webpack.config.cjs'),(error,stats)=>{if(error){console.error(error);process.exitCode=1;return}console.log(stats.toString({colors:false,modules:false,assets:true,errors:true,errorDetails:true}));if(stats.hasErrors())process.exitCode=1;});
+webpack(require('../webpack.config.cjs'),(error,stats)=>{if(error){console.error(error);process.exitCode=1;return}console.log(stats.toString({colors:false,modules:false,assets:true,errors:true,errorDetails:true}));if(stats.hasErrors()){process.exitCode=1;return}fs.writeFileSync('dist/version.json',JSON.stringify({version})+'\n');});

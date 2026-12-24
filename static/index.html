@@ -8,27 +8,11 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 9</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 10</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
-<details id="preferences"><summary>介面設定</summary>
-<p id="langPackStatus" role="status">本機語言包</p>
-<label for="layoutMode">版面配置</label><select id="layoutMode"><option value="auto">自動依照裝置</option><option value="desktop">電腦版面</option><option value="mobile">手機版面</option></select>
-<label for="soundScheme">音效方案</label>
-<select id="soundScheme"><option value="telegram">Telegram 官方音效</option><option value="minimal">簡潔提示音</option><option value="off">關閉音效</option></select>
-<label for="soundVolume">音量</label><input id="soundVolume" type="range" min="0" max="100" step="5" value="45">
-<div class="bar soundPreviews"><button id="previewSent" type="button">試聽傳送音效</button><button id="previewReceived" type="button">試聽接收音效</button><button id="previewNotification" type="button">試聽通知音效</button></div>
-<p>音效設定僅儲存在這個瀏覽器。</p><p id="soundStatus" role="status"></p>
-<fieldset id="notificationSettings" aria-describedby="notificationHint">
-<legend>瀏覽器通知</legend>
-<p id="notificationHint">僅在網頁保持開啟且登入連線時，切換至其他視窗或分頁才會顯示新訊息通知。關閉網頁不會收到通知，通知不含聊天名稱或內容。</p>
-<label class="notificationToggle"><input id="browserNotificationEnabled" type="checkbox"> 啟用瀏覽器通知</label>
-<button id="testBrowserNotification" type="button" disabled>測試瀏覽器通知</button>
-<p id="browserNotificationStatus" role="status"></p>
-</fieldset>
-<fieldset id="callSettings" aria-describedby="callSettingsHint"><legend>實驗性語音通話</legend><p id="callSettingsHint">尚未使用真實 Telegram 帳號完成互通測試。請使用測試帳號；只有按撥號或接聽時才會要求麥克風權限。關閉網頁會中斷連線，建議先掛斷。</p><label class="notificationToggle"><input type="checkbox" id="callEnabled" disabled> 啟用一對一語音通話（實驗）</label><p id="callSettingStatus" role="status"></p><button id="demoIncomingCall" type="button" hidden>模擬語音來電</button></fieldset>
-</details>
+
 <section id="welcome" aria-labelledby="loginTitle">
 <h2 id="loginTitle">開始使用</h2>
 <p>先用模擬聊天測試操作，不需要 Telegram 帳號。真實連線功能尚待測試，請只使用測試帳號。本站沒有後端；預設不保存登入工作階段，只有啟用自動登入才會在瀏覽器保存。</p>
@@ -51,14 +35,14 @@
 </form></section>
 </section>
 <section id="app" hidden aria-label="聊天">
-<div id="sessionBar"><span id="account"></span><div class="remember-control" id="rememberSessionWrap" hidden><label><input id="rememberSession" type="checkbox" aria-describedby="rememberSessionHint">保持登入狀態（自動登入）</label><p class="hint" id="rememberSessionHint">只在自己信任的裝置使用。此功能會在瀏覽器保存可登入帳號的工作階段金鑰（自訂部署另保存 API 憑證），不保存電話號碼、驗證碼或兩步驟驗證密碼。相同網站來源的程式碼及能存取裝置的人可能取得登入權限。取消勾選或登出即可移除本機資料。</p></div><button type="button" id="logout">登出</button></div>
+<div id="sessionBar"><span id="account"></span></div>
 <button id="focusCall" type="button" hidden>前往通話控制項</button>
 <section id="callPanel" aria-labelledby="callTitle" hidden><h2 id="callTitle">語音通話</h2><p id="callDemoLabel" hidden>離線通話示範：不啟用麥克風，也不與 Telegram 通訊。</p><p id="callStatus" tabindex="-1" role="status"></p><p>Alt+Y 接聽，Alt+N 拒接或掛斷，Alt+A 切換麥克風靜音。瀏覽器可能攔截這些快捷鍵，仍可使用按鈕。</p><div class="bar"><button type="button" id="callAccept" aria-keyshortcuts="Alt+Y" hidden>接聽</button><button type="button" id="callDecline" aria-keyshortcuts="Alt+N" hidden>拒接</button><button type="button" id="callMute" aria-keyshortcuts="Alt+A" aria-pressed="false" hidden>麥克風靜音</button><button type="button" id="callHangup" aria-keyshortcuts="Alt+N" hidden>掛斷</button><button type="button" id="callPlayAudio" hidden>播放遠端音訊</button><button type="button" id="callDismiss" hidden>關閉通話面板</button></div><section id="callFingerprint" aria-labelledby="callFingerprintTitle" hidden><h3 id="callFingerprintTitle">通話驗證表情</h3><p>請和對方依序比較這四個表情符號。如不一致，請掛斷通話。</p><ol id="callEmojis" role="list"></ol></section><audio id="callAudio" autoplay playsinline hidden></audio></section>
 <div class="layout">
 <nav aria-labelledby="chatsTitle" id="chatsPane">
 <h2 id="chatsTitle">聊天列表</h2>
 <div class="bar"><button type="button" id="savedMessages" aria-keyshortcuts="Control+0 Meta+0">我的收藏</button><button type="button" id="archiveChats" aria-pressed="false" aria-keyshortcuts="Control+9 Meta+9">封存的聊天室</button><button type="button" id="refreshChats">重新整理聊天室清單</button></div>
-<label for="chatFolders">聊天室資料夾</label><select id="chatFolders" aria-controls="chatList"><option value="0">全部聊天室</option><option value="1">封存的聊天室</option></select><p id="folderHint" hidden>此資料夾依已載入的聊天室篩選；可載入更多。</p>
+<label for="chatFolders">聊天室資料夾</label><select id="chatFolders" aria-controls="chatList"><option value="0">全部聊天室</option><option value="1">封存的聊天室</option></select><p id="folderHint" role="status" hidden></p>
 <label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList" aria-keyshortcuts="Control+F Meta+F">
 <p id="chatCount"></p><p id="chatHint">上下鍵選擇聊天，Enter 開啟。向右鍵開啟並移至訊息。</p>
 <ul id="chatList" role="list" class="items" aria-label="已載入聊天" aria-describedby="chatHint"></ul>
@@ -74,15 +58,34 @@
 <div class="bar"><button id="older" type="button">載入較舊訊息</button><button id="prev" type="button">上一則訊息</button><button id="next" type="button">下一則訊息</button><button id="actions" type="button">目前訊息操作</button></div>
 <p id="selectionStatus"></p>
 <ol id="history" role="list" class="items messages" aria-label="聊天訊息（從舊到新）" aria-describedby="messageHint"></ol>
+<section id="voicePlaybackPanel" aria-labelledby="voicePlaybackTitle" hidden><h3 id="voicePlaybackTitle">語音訊息播放器</h3><p id="voicePlaybackStatus" role="status"></p><audio id="voicePlayback" controls preload="metadata" aria-label="語音訊息播放器"></audio><button type="button" id="closeVoicePlayback">關閉語音訊息播放器</button></section>
 <section id="sponsors" aria-label="贊助訊息" hidden></section>
 <form id="composer"><p id="replyInfo" hidden></p><button id="cancelReply" type="button" hidden>取消回覆或編輯</button>
 <label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="composeHint replyInfo messageTextError"></textarea>
 <p id="composeHint">Ctrl+Enter 傳送，Enter 換行。編輯框按 Escape 回到最近瀏覽訊息，不會傳送。</p>
 <p id="messageTextError" class="fieldError"></p><label for="attachment">選擇附件（選填）</label><input id="attachment" type="file" aria-describedby="uploadLimit attachmentError"><button type="button" id="removeAttachment" hidden>移除選取的附件</button><p id="uploadLimit"></p><p id="attachmentError" class="fieldError"></p>
 <div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText" aria-hidden="true"></span> <button type="button" id="cancelTransfer">取消傳輸</button></div>
-<button id="send" type="submit" disabled>傳送</button></form>
+<button id="send" type="submit" disabled>傳送</button><section id="voiceRecorderSection" aria-labelledby="voiceRecorderTitle">
+<h3 id="voiceRecorderTitle">語音訊息錄音</h3>
+<p id="voiceRecorderHint">可以錄音後試聽，確認傳送才會上傳。每則最長 10 分鐘。離線示範只在此分頁暫存，不會上傳。</p>
+<p id="voiceShortcutHint">Ctrl+R 可在聊天室開始或停止錄音；若瀏覽器保留了此快捷鍵，請使用錄音按鈕。</p>
+<div class="bar"><button id="recordVoice" type="button" aria-describedby="voiceRecorderHint voiceShortcutHint" aria-keyshortcuts="Control+R">錄製語音訊息</button><button id="stopVoice" type="button" hidden aria-keyshortcuts="Control+R">停止錄音</button><button id="cancelVoice" type="button" hidden>取消語音錄音</button><button id="sendVoice" type="button" hidden>傳送語音訊息</button></div>
+<p id="voiceStatus" role="status"></p><p id="voiceElapsed" aria-live="off" hidden></p>
+<audio id="voicePreview" controls preload="metadata" aria-label="試聽已錄製的語音訊息" hidden></audio>
+</section></form>
 </div></section></div></section>
 </main>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle"><div class="settingsTop"><button type="button" id="settingsBack" hidden>返回設定</button><h2 id="settingsTitle" tabindex="-1">設定</h2><button id="settingsOpenCall" type="button" hidden>前往通話控制項</button><button id="closeSettings" type="button">關閉</button></div><nav id="settingsHome" aria-label="設定分類"><ul class="settingsMenu" role="list"><li><button type="button" data-settings-page="account" aria-controls="settings-account">我的帳號</button></li><li><button type="button" data-settings-page="notifications" aria-controls="settings-notifications">通知和聲音</button></li><li><button type="button" data-settings-page="privacy" aria-controls="settings-privacy">隱私和安全</button></li><li><button type="button" data-settings-page="chat" aria-controls="settings-chat">一般設定</button></li><li><button type="button" data-settings-page="folders" aria-controls="settings-folders">聊天室分類</button></li><li><button type="button" data-settings-page="calls" aria-controls="settings-calls">通話設定</button></li><li><button type="button" data-settings-page="language" aria-controls="settings-language">語言</button></li><li><button type="button" data-settings-page="data" aria-controls="settings-data">資料和儲存空間</button></li></ul><button type="button" id="logout" hidden>登出</button></nav><section id="settings-account" data-settings-section="account" aria-labelledby="settings-account-title" hidden><h3 id="settings-account-title" tabindex="-1">我的帳號</h3><p id="settingsAccountName">尚未登入</p></section><section id="settings-notifications" data-settings-section="notifications" aria-labelledby="settings-notifications-title" hidden><h3 id="settings-notifications-title" tabindex="-1">通知和聲音</h3><label for="soundScheme">音效方案</label>
+<select id="soundScheme"><option value="telegram">Telegram 官方音效</option><option value="minimal">簡潔提示音</option><option value="off">關閉音效</option></select>
+<label for="soundVolume">音量</label><input id="soundVolume" type="range" min="0" max="100" step="5" value="45">
+<div class="bar soundPreviews"><button id="previewSent" type="button">試聽傳送音效</button><button id="previewReceived" type="button">試聽接收音效</button><button id="previewNotification" type="button">試聽通知音效</button></div>
+<p>音效設定僅儲存在這個瀏覽器。</p><p id="soundStatus" role="status"></p><fieldset id="notificationSettings" aria-describedby="notificationHint">
+<legend>瀏覽器通知</legend>
+<p id="notificationHint">僅在網頁保持開啟且登入連線時，切換至其他視窗或分頁才會顯示新訊息通知。關閉網頁不會收到通知，通知不含聊天名稱或內容。</p>
+<label class="notificationToggle"><input id="browserNotificationEnabled" type="checkbox"> 啟用瀏覽器通知</label>
+<button id="testBrowserNotification" type="button" disabled>測試瀏覽器通知</button>
+<p id="browserNotificationStatus" role="status"></p>
+</fieldset></section><section id="settings-privacy" data-settings-section="privacy" aria-labelledby="settings-privacy-title" hidden><h3 id="settings-privacy-title" tabindex="-1">隱私和安全</h3><div class="remember-control" id="rememberSessionWrap" hidden><label><input id="rememberSession" type="checkbox" aria-describedby="rememberSessionHint">保持登入狀態（自動登入）</label><p class="hint" id="rememberSessionHint">只在自己信任的裝置使用。此功能會在瀏覽器保存可登入帳號的工作階段金鑰（自訂部署另保存 API 憑證），不保存電話號碼、驗證碼或兩步驟驗證密碼。相同網站來源的程式碼及能存取裝置的人可能取得登入權限。取消勾選或登出即可移除本機資料。</p></div><p id="settingsPrivacyGuest">登入後可設定保持登入狀態。</p></section><section id="settings-chat" data-settings-section="chat" aria-labelledby="settings-chat-title" hidden><h3 id="settings-chat-title" tabindex="-1">一般設定</h3><label for="layoutMode">版面配置</label><select id="layoutMode"><option value="auto">自動依照裝置</option><option value="desktop">電腦版面</option><option value="mobile">手機版面</option></select></section><section id="settings-folders" data-settings-section="folders" aria-labelledby="settings-folders-title" hidden><h3 id="settings-folders-title" tabindex="-1">聊天室分類</h3><p id="settingsFoldersHint">可以同步與切換 Telegram 的資料夾。暫不支援建立、編輯與重新排序。</p><ul id="settingsFoldersList" role="list"></ul><button id="settingsSyncFolders" type="button" disabled>重新載入資料夾</button></section><section id="settings-calls" data-settings-section="calls" aria-labelledby="settings-calls-title" hidden><h3 id="settings-calls-title" tabindex="-1">通話設定</h3><fieldset id="callSettings" aria-describedby="callSettingsHint"><legend>實驗性語音通話</legend><p id="callSettingsHint">尚未使用真實 Telegram 帳號完成互通測試。請使用測試帳號；只有按撥號或接聽時才會要求麥克風權限。關閉網頁會中斷連線，建議先掛斷。</p><label class="notificationToggle"><input type="checkbox" id="callEnabled" disabled> 啟用一對一語音通話（實驗）</label><p id="callSettingStatus" role="status"></p><button id="demoIncomingCall" type="button" hidden>模擬語音來電</button></fieldset></section><section id="settings-language" data-settings-section="language" aria-labelledby="settings-language-title" hidden><h3 id="settings-language-title" tabindex="-1">語言</h3><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><p id="langPackStatus" role="status">本機語言包</p></section><section id="settings-data" data-settings-section="data" aria-labelledby="settings-data-title" hidden><h3 id="settings-data-title" tabindex="-1">資料和儲存空間</h3><p id="settingsUploadLimit"></p><p>大型檔案的下載方式視瀏覽器支援而定。支援檔案儲存選擇器的瀏覽器可直接串流儲存大型檔案。</p></section></dialog>
 <dialog id="chatMenuDialog" aria-labelledby="chatMenuTitle"><h2 id="chatMenuTitle">聊天室選單</h2><div id="chatMenuButtons" class="dialogButtons"></div><button type="button" id="closeChatMenu">關閉</button></dialog>
 <dialog id="actionsDialog" aria-labelledby="actionsTitle" aria-describedby="actionSummary"><h2 id="actionsTitle">訊息操作</h2><p id="actionSummary"></p><div id="actionButtons" class="dialogButtons"></div><button id="closeActions" type="button">關閉</button></dialog>
 <dialog id="forwardDialog" aria-labelledby="forwardTitle" aria-describedby="forwardHint"><h2 id="forwardTitle">選擇轉傳目的地</h2><p id="forwardHint">選擇聊天室後按轉傳，不會切換目前聊天室。</p><label for="forwardSearch">搜尋聊天室或使用者名稱</label><input id="forwardSearch" type="search" aria-controls="forwardDestination"><label for="forwardDestination">轉傳至</label><select id="forwardDestination" size="8" aria-describedby="forwardStatus"></select><p id="forwardStatus" role="status"></p><div class="bar"><button type="button" id="forwardMore">載入更多聊天</button><button type="button" id="forwardSend" disabled>轉傳</button><button type="button" id="forwardCancel">取消</button></div></dialog>

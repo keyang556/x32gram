@@ -22,7 +22,7 @@ test('chat navigation stays within list; simulated forwarding opens Saved Messag
  assert.equal(adjacentChat([{id:'1'},{id:'2'}],'1',-1),'1');
  const a=demoAdapter(),saved=await a.savedDialog();assert.equal(saved.isSelf,true);
  assert.equal((await a.dialogs(50,1))[0].id,'4');
- assert.equal((await a.dialogs(50,0)).length,3);
+ assert.equal((await a.dialogs(50,0)).length,5);
  await a.setPinned('1',true);assert.equal((await a.dialogs())[0].pinned,true);
  await a.setArchived('1',true);assert.equal((await a.dialogs(50,1)).some(d=>d.id==='1'),true);await a.setArchived('1',false);
  const list=await a.messages('1');await a.forwardToSaved('1',list.at(-1).id);

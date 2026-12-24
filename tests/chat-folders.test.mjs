@@ -27,5 +27,35 @@ test('Forwarding supports arbitrary selected destination without modifying sourc
  assert.equal((await a.folders()).length,2);
 });
 
-import {missingFolderPeerIds} from '../src/chat-folders.mjs';
+import {missingFolderPeerIds,scanDialogBatches,folderNeedsScan,FOLDER_SYNC_BATCH_LIMIT} from '../src/chat-folders.mjs';
 test('Explicit folder peers outside loaded pagination are requested once, excluding denied peers',()=>{assert.deepEqual(missingFolderPeerIds({pinned:['5','2'],include:['5','3','4'],exclude:['4']},[{id:'2'}]),['5','3'])});
+
+test('A progressive full scan advances through normal and archived folders without restarting the first page',async()=>{
+ const calls=[];
+ const rows=Array.from({length:270},(_,i)=>({id:String(i+1),archived:i>=180,type:i%4===0?'user':i%4===1?'group':i%4===2?'channel':'user',isContact:i%4===0,bot:i%4===3,lastDate:500-i,unread:i%5===0?1:0}));
+ const source=async function*(folder){calls.push(folder);for(const d of rows.filter(d=>!!d.archived===(folder===1)))yield d;};
+ const iterator=scanDialogBatches(source,{batchSize:50}),loaded=[];
+ const initial=await iterator.next();loaded.push(...initial.value);assert.equal(loaded.length,50);assert.deepEqual(calls,[0]);
+ const folder={contacts:true,pinned:['267'],include:['223'],exclude:['1'],excludeArchived:false};
+ assert.deepEqual(missingFolderPeerIds(folder,loaded),['267','223']);
+ // Resume on the same iterator, not a fresh getDialogs(larger limit).
+ for await(const batch of iterator)loaded.push(...batch);
+ assert.deepEqual(calls,[0,1]);assert.equal(loaded.length,270);
+ const filtered=sortedFolderDialogs(folder,loaded);
+ assert.equal(filtered[0].id,'267');assert.ok(filtered.some(d=>d.id==='223'&&d.archived));assert.ok(filtered.some(d=>d.id==='261'));assert.ok(!filtered.some(d=>d.id==='1'));
+ assert.equal(filtered.length,69);
+ assert.equal(folderNeedsScan(folder),true);assert.equal(folderNeedsScan({shared:true,contacts:true}),false);assert.equal(folderNeedsScan({pinned:['1'],include:['2']}),false);
+ assert.ok(FOLDER_SYNC_BATCH_LIMIT>0&&FOLDER_SYNC_BATCH_LIMIT<=30);
+});
+test('Official Telegram Desktop folder criteria distinguish archived muted mentions, bot/contact/self and read reactions',()=>{
+ const f={contacts:true,groups:true,excludeRead:true,excludeMuted:true};
+ assert.equal(folderIncludes(f,{id:'1',type:'group',muted:true,unreadMentions:1,archived:false}),true);
+ assert.equal(folderIncludes(f,{id:'1',type:'group',muted:true,unreadMentions:1,archived:true}),false);
+ assert.equal(folderIncludes(f,{id:'2',type:'group',unread:0,unreadReactions:1}),false);
+ assert.equal(folderIncludes(f,{id:'3',type:'user',isSelf:true,unread:1}),false);
+ assert.equal(folderIncludes({...f,include:['3']},{id:'3',type:'user',isSelf:true}),true);
+ assert.equal(folderIncludes(f,{id:'4',type:'user',isContact:true,bot:true,unread:1}),false);
+ assert.equal(folderIncludes(f,{id:'5',type:'group',community:true,unread:1}),false);
+});
+
+test("Offline Personal sample includes all private sample chats and no group",async()=>{const a=demoAdapter(),folders=await a.folders(),rows=[];for await(const batch of a.scanDialogs())rows.push(...batch);assert.deepEqual(sortedFolderDialogs(folders[0],rows).map(d=>d.id).sort(),["2","3","5","6"]);});

@@ -34,7 +34,7 @@ export function demoCallController(getName){
  };
 }
 
-export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,notifyIncoming,onError,readPreference,writePreference}){
+export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,shouldRing=()=>true,notifyIncoming,onError,readPreference,writePreference}){
  const enabled=$('callEnabled'),settingStatus=$('callSettingStatus'),dial=$('voiceCall'),panel=$('callPanel'),status=$('callStatus'),focus=$('focusCall'),demoIncoming=$('demoIncomingCall'),audio=$('callAudio'),fingerprint=$('callFingerprint'),emojiList=$('callEmojis');
  const accept=$('callAccept'),decline=$('callDecline'),hangup=$('callHangup'),mute=$('callMute'),play=$('callPlayAudio'),dismiss=$('callDismiss');
  let ctrl=null,unsubscribe=null,isDemo=false,state={phase:'idle',enabled:false,available:false},dismissed=false,ringTimer=null,audioBlocked=false,epoch=0,pending=false,actionPending=false;
@@ -55,7 +55,7 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,notifyInco
   show(demoIncoming,isDemo&&state.enabled&&!ongoing);demoIncoming.disabled=pending||actionPending;
   const showPanel=phase()!=='idle'&&(!dismissed||ongoing);
   const wasFocused=panel.contains(document.activeElement);
-  show(panel,showPanel);show(focus,showPanel);
+  show(panel,showPanel);show(focus,showPanel);if($('settingsOpenCall'))show($('settingsOpenCall'),showPanel);
   show($('callDemoLabel'),isDemo&&showPanel);
   if(showPanel)setText(status,t(phaseKey[phase()]||'語音通話',{name:pname}));
   else setText(status,'');
@@ -91,11 +91,11 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,notifyInco
  function receive(next){
   const prior=phase(),stream=state.remoteStream,wasDialFocused=document.activeElement===dial;
   state={...state,...next};
-  const current=phase();if(current!=='idle'&&current!==prior)dismissed=false;
+  const current=phase();if(current!==prior)onPhase?.(current);if(current!=='idle'&&current!==prior)dismissed=false;
   if(current!=='incoming')stopRing();
   if(prior!=='incoming'&&current==='incoming'){
-   sounds.play('notification');
-   ringTimer=setInterval(()=>{if(phase()==='incoming')sounds.play('notification');else stopRing()},3500);
+   if(shouldRing())sounds.play('notification');
+   ringTimer=setInterval(()=>{if(phase()==='incoming'){if(shouldRing())sounds.play('notification')}else stopRing()},3500);
    if(!isDemo)notifyIncoming?.(()=>phase()==='incoming'&&!!state.enabled);
   }
   if(TERMINAL_CALL_PHASES.includes(current))stopAudio();

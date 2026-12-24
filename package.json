@@ -1,6 +1,6 @@
 {
   "name": "x32gram",
-  "version": "0.1.0-alpha.9",
+  "version": "0.1.0-alpha.10",
   "description": "Keyboard-first experimental Telegram web client",
   "scripts": {
     "build": "node scripts/build.cjs",
@@ -19,7 +19,8 @@
     "buffer": "6.0.3",
     "fflate": "0.8.4",
     "libphonenumber-js": "1.13.19",
-    "teleproto": "1.237.0"
+    "teleproto": "1.237.0",
+    "mediabunny": "1.66.8"
   },
   "private": true
 }
