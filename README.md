@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 5
+# x32gram — 0.1.0 alpha 6
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no persisted session or analytics. This is not a security-audited release; use an isolated test account first.
 
@@ -79,3 +79,11 @@ Alpha 4.1: versioned static assets and content-hashed JavaScript chunks prevent 
 - Default Telegram sound profile uses Android send/in-chat receive and Desktop notification sounds, unmodified and attributed in [static/licenses/Telegram-sounds.md](static/licenses/Telegram-sounds.md). Sent cues play only after a successful send; new incoming sounds respect Telegram mute/silent metadata and are throttled. No sound for history retrieval or message edits.
 - Alternative Simple alerts profile uses three independent, short non-musical single-tone PCM cues. Run `python scripts/generate-cues.py` with music21 9.7.1 to regenerate; WAVs are checked in, so Python/music21 is **not** a deployment dependency.
 - Under Interface settings, change scheme/volume, preview send/receive/notification, or turn all sounds off. Audio is same-origin and plays only after browser interaction permits it. Live screen-reader, actual Telegram event and autoplay behavior testing remain necessary.
+
+## Alpha 6: mobile navigation
+
+- Layout setting: Automatic (compact viewport or coarse-pointer device), Desktop, or Mobile. Mobile shows either the chat list or the current conversation with a Back button, not both at once. Desktop keeps native level-three message headings and the separate Tab options button.
+- Mobile presents each message as one labelled native button with a dialog popup. Screen-reader activation (TalkBack double-tap), touch long-press and keyboard context-menu commands all open the same actions. The web has no standard way to register Android's custom AccessibilityNodeInfo actions; this is a web-equivalent design, not a claim to expose the identical TalkBack actions menu.
+- Downloadable attachments and jumping to an already loaded original reply are separate sibling buttons. Protected/oversize attachments remain unavailable. Returning to the same chat preserves its draft and position.
+- Reference: Telegram Android [ChatMessageAccessibilityNodeProvider.java](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageAccessibilityNodeProvider.java#L122), which exposes the main message node, custom message-options/download actions, virtual children for replies, links and other controls. Its native long-click action enters selection mode; context options use the explicit custom action. [ChatMessageCell.java](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java#L23526) dispatches these actions. No native Android source was copied.
+- Real TalkBack and mobile browsers must still be tested; the browser accessibility tree and keyboard behavior do not prove physical-device gesture behavior.

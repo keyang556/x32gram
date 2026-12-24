@@ -12,3 +12,17 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #history h3{font:inherit;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .4rem;padding:.25rem;}#history li button{width:auto;max-width:100%;display:block;}
 
 .languagePref{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.languagePref label{margin:0}.languagePref select{width:auto;max-width:100%}#preferences{border:1px solid var(--border);border-radius:.5rem;padding:.4rem .75rem;margin:0 0 1rem;background:var(--panel)}#preferences select,#preferences input{max-width:28rem}#soundVolume{padding:.3rem 0;accent-color:var(--accent);min-height:2.75rem}.soundPreviews{margin:.5rem 0}#soundStatus:empty{margin:0}
+
+/* On compact/touch screens use one message activation target, followed only by
+   genuinely independent controls such as downloads and a quoted-message jump. */
+#app[data-layout=mobile] .layout{display:block}
+#app[data-layout=mobile] .items{max-height:none;overflow:visible;overscroll-behavior:auto}
+#app[data-layout=mobile] #history{padding:0;margin:.5rem 0}
+#app[data-layout=mobile] #history li{margin:.35rem 0;padding:.35rem;background:var(--panel)}
+#app[data-layout=mobile] #history li.is-current{border-color:var(--accent);background:var(--active)}
+#app[data-layout=mobile] #history .message-focus{width:100%;display:block;min-height:3rem;padding:.75rem;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:transparent;border:0}
+#app[data-layout=mobile] #history .message-focus:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#history .message-download,#history .message-original{margin-top:.4rem;width:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#app[data-layout=mobile] #conversation,#app[data-layout=mobile] #chatsPane{padding:.75rem}
+#app[data-layout=mobile] .bar button{min-height:2.75rem}
+#app[data-layout=mobile] #composer{scroll-margin-bottom:.75rem}

@@ -46,3 +46,9 @@ The Alpha 3 listbox hid message heading semantics and made individual action tri
 
 ## Alpha 5 review (2026-12-24)
 Use native labelled language and sound scheme selects, a labelled native volume range and three keyboard-accessible preview buttons. The document language, country names, dates, visible text and ARIA labels update without replacing the focused control, draft or authenticated session. All sound cues are optional, have a separate volume setting and do not replace visible status announcements. Incoming sounds are throttled; no sound for pagination or automatic message history. Real content is left unchanged. Test each language, keyboard control, preference persistence and the mute option; actual NVDA/TalkBack and Telegram account testing remain outstanding.
+
+## Alpha 6 mobile review (2026-12-24)
+
+Separate layout choice from chat data. Render native per-message activation buttons on mobile instead of adjacent heading and options controls, removing duplicate stops. Retain separate sibling controls for eligible attachment downloads and already-loaded reply targets; the desktop heading/Tab workflow and modal action controls remain intact. No custom ARIA action can reproduce Android AccessibilityNodeInfo exactly; browser-native activation, contextmenu and touch/pen long-press open the same reversible menu. Moving a pointer beyond a small threshold cancels the gesture; scrolling and touch exploration are not globally intercepted. Resize or change layout while preserving selected message IDs, draft and focused pane where possible.
+
+References: Telegram Android at 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7, ChatMessageAccessibilityNodeProvider.java HOST_VIEW_ID and performAction, ChatMessageCell.java performAccessibilityAction; use both desktop NVDA and physical Android TalkBack in the release checklist.
