@@ -13,7 +13,9 @@ function normalize(m,dialog) {
   if(doc?.id) file={name:filename|| (audio?.voice?'voice.ogg':audio?'audio':video?'video':'附件'),size:Number(doc.size||0),kind:audio?.voice?'語音訊息':audio?'音訊':video?'影片':'文件'};
   else if(photo?.id) file={name:'photo.jpg',size:0,kind:'相片'};
   const restricted=Boolean(m.noforwards||dialog?.entity?.noforwards||m.ttlPeriod||m.media?.ttlSeconds);
-  return {id:m.id,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):dialog?.name||'未知傳送者'),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,edited:!!m.editDate,file,restricted,raw:m};
+  const forward=m.fwdFrom?.fromName||m.forward?.sender?.title||m.forward?.sender?.firstName||null;
+  const watermark=dialog?.dialog?.readOutboxMaxId;const read=typeof watermark==='number'&&m.id<=watermark?true:undefined;
+  return {id:m.id,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
   const {apiId,apiHash,phone}=credentials;

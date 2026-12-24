@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 2
+# x32gram — 0.1.0 alpha 3
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no persisted session or analytics. This is not a security-audited release; use an isolated test account first.
 
@@ -13,7 +13,7 @@ For real use, obtain your own application API ID and hash at https://my.telegram
 - Chat list: Up/Down, Home/End, Enter or Right.
 - Message list: chronological older to newer. Up/Down moves **exactly one message**; Home/End and PageUp/PageDown jump; focus remains on the same message ID when older or new messages are added. Enter, Shift+F10 or context menu opens actions. Left returns to chats; Right or Escape enters composer.
 - Composer: Escape returns to the selected message. Ctrl+Enter sends; Enter inserts a line break; composition events do not submit.
-- A single tab stop per list; individual native buttons expose sender, text, time, file name/size, reply preview, edit state. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
+- A single tab stop per list; message history is a listbox whose focusable options expose sender where relevant, reply/forward context, text, file name/size, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
 - NVDA in focus mode should pass arrow keys to the page; use NVDA+Space if the browser's virtual cursor intercepts them. Manual NVDA / Narrator / TalkBack tests are still required.
 - No focus stealing on incoming messages; status text, visible focus styles, native modal restoration. Contrast checked against stated palette; not a WCAG certification.
 
@@ -27,7 +27,7 @@ npm run build
 python3 -m http.server 8080 --directory dist
 ```
 
-All paths are relative (including dynamic code chunks); root and subpath hosting supported. GitHub Pages: enable GitHub Actions in Pages settings, run the included manual workflow. Cloudflare Workers static assets: `npx wrangler deploy` with included config, or upload dist to Pages. No D1/R2. No hosted user secrets. For Sites the static directory is dist and the platform creates its own hosting manifest. No API id/hash is committed. Never copy real auth keys/session strings into repo, workflow logs or environment settings. Review upstream Telegram API terms before distribution.
+All paths are relative (including dynamic code chunks); root and subpath hosting supported. GitHub Pages: enable GitHub Actions in Pages settings. The included workflow runs manually on any fork, and on package.json changes to the official main branch. Cloudflare Workers static assets: `npx wrangler deploy` with included config, or upload dist to Pages. No D1/R2. No hosted user secrets. For Sites the static directory is dist and the platform creates its own hosting manifest. No API id/hash is committed. The official site intentionally embeds the application credentials via the build process, not login details; use separate credentials for forks. Never copy real auth keys/session strings into repo, workflow logs or environment settings. Review upstream Telegram API terms before distribution.
 
 ## Scope and release gates
 
@@ -55,3 +55,13 @@ x32gram 是以鍵盤優先設計的非官方 Telegram 網頁客戶端，使用�
 ## Alpha 2 accessibility review
 
 See [AGENTS.md](AGENTS.md) for the repository-wide development contract using Community-Access/accessibility-agents and [ACCESSIBILITY.md](ACCESSIBILITY.md) for the actual findings, browser checks, and axe-core results. Alpha 2 fixes accessible name/visible label mismatches, modal focus loops, form errors and polite status updates. Run `npm run audit:prepare` for a local-only, synthetic-demo scan; use `npm run build` again before publishing. No formal WCAG or Web K parity claim is made.
+
+## Alpha 3: application credentials and login
+
+Official GitHub Pages deployment: set the repository Actions secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`. The Pages workflow generates a browser-visible `dist/deployment-config.js` at build time. These are Telegram application credentials, **not** a user session or account password. Anyone who loads the published static JavaScript can read them, even though the inputs came from Actions Secrets. Never use this mechanism for account passwords, verification codes, bot tokens, session strings or other private data. The default site does not ask for the API ID/hash when they have been embedded, but it still accepts an independent application ID/hash if entered in the settings. A real user's authorization goes directly to Telegram.
+
+Independent deployment: create your own application at my.telegram.org. Either set your own two Actions secrets in your fork/build environment or leave them unset to have the page prompt the user for their own. Forks do not inherit this project's secrets. A configuration missing one credential or containing an invalid value fails the build without logging the values. The official repo's build requires both. This project's source contains neither real app credential. Use your own app identifier, not someone else's.
+
+The country/region code selector has 245 options from libphonenumber-js metadata, accessible via a native select. The initial selection follows browser locale; local and full-form international numbers are normalized to E.164. For actual login use an isolated test account until the release is verified.
+
+Message history now uses a single-select listbox with options, not individual buttons. The summary follows the design of Unigram ChatHistoryViewItem and MessageBubble.GetAutomationName (sender in incoming groups, reply/forward, file and body, edited state, sent/received time, confirmed read state only where available). The selected row provides position within the loaded history; action buttons stay outside the listbox. The native role is more similar to a desktop list item but the exact NVDA speech and focus mode behavior still require real NVDA testing. Click selects a row; Enter or Shift+F10 opens its actions. 

@@ -33,3 +33,9 @@ Manual browser checks: empty form focuses API ID with associated error descripti
 ### Repeat the scan locally
 
 Run `npm ci`, then `npm run audit:prepare`, and serve dist as described in README. Open accessibility-audit.html, start the offline demo, and choose the scan button; modal opening automatically scans its visible dialog. Do not enter real credentials or scan actual user chats in the harness. The ordinary `npm run build` recreates dist without the audit harness; always use the regular build for publishing. Automated checks supplement but do not replace assistive technology testing.
+
+## Alpha 3 review (2026-12-24)
+
+Compared Unigram source revision eefe739, namely [ChatHistoryViewItem.cs](https://github.com/TelegramMessenger/Unigram/blob/eefe739/Telegram/Controls/Chats/ChatHistoryViewItem.cs) and [MessageBubble.xaml.cs](https://github.com/TelegramMessenger/Unigram/blob/eefe739/Telegram/Controls/Messages/MessageBubble.xaml.cs). Implemented listbox/options to preserve a one-tab-stop desktop-like list, using semantic content for accessible names, position/size of the loaded page, selection and keyboard focus. No source code from Unigram was copied. Native country select is labelled; national numbers and formatted international numbers normalize locally.
+
+Scan evidence in local Chrome: login screen with 245 options selected Taiwan (+886), 0 axe-core violations / 27 passing applicable rules; history after older pagination with 36 messages, 0 violations / 29 passing rules. Up/Down moved #36 → #35 → #36, Home + Up moved #17 → #16 after older pagination, Down returned #17; one tab stop throughout. Enter opened the selected message action dialog; Escape restored item #17. Accessibility tree showed option roles rather than buttons and full report.txt plus reply sender. Six Node unit tests passed. Actual NVDA/TalkBack speech, real Telegram login and Web K parity are not established.

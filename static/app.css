@@ -2,3 +2,9 @@
 
 /* Accessibility review: ensure intrinsic widths shrink, touch targets are usable, and focus is not clipped. */
 button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wrap:anywhere}.layout>*,.bar>*{min-width:0}input[type=file]{max-width:100%;white-space:normal}button:disabled{opacity:1;color:var(--muted);border-style:dashed}button[aria-disabled=true]{color:var(--muted);border-style:dashed;cursor:default}.fieldError{font-weight:600;color:var(--err)}.fieldError:empty{margin:0}input[aria-invalid=true],textarea[aria-invalid=true]{border:2px solid var(--err)}.hint{color:var(--muted)}dialog p{overflow-wrap:anywhere;white-space:pre-wrap}dialog{scroll-padding:1rem}a:focus-visible{outline-offset:2px}.items{scroll-padding:1rem}#authValue{margin-bottom:.8rem}.bar button{max-width:100%}
+
+#realLogin{margin-top:1.25rem;border-top:1px solid var(--border);padding-top:.8rem}select{font:inherit;max-width:100%;width:100%;min-height:2.75rem;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:.4rem;padding:.55rem .7rem}select:focus-visible{outline:3px solid var(--focus);outline-offset:3px}.phoneRow{display:flex;gap:.5rem;align-items:center}.phoneRow span{font-weight:700;flex:none}.phoneRow input{min-width:0;flex:1}#apiSettings{margin-bottom:1rem}
+#history [role=option]{display:block;margin:.25rem .35rem;padding:.65rem .8rem;border:1px solid var(--border);border-radius:.45rem;white-space:pre-wrap;overflow-wrap:anywhere;cursor:default;text-align:start;background:var(--panel);color:var(--text);min-height:2.75rem}
+#history [role=option][aria-selected=true]{background:var(--active);border:2px solid var(--accent)}
+#history [role=option]:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+@media(forced-colors:active){#history [role=option][aria-selected=true]{border:3px solid Highlight}#history [role=option]:focus-visible,select:focus-visible{outline:3px solid Highlight}}

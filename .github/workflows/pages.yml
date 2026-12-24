@@ -1,6 +1,9 @@
 name: Deploy static client to Pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [package.json]
 permissions:
   contents: read
   pages: write
@@ -10,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'keyang556/x32gram'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +23,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - name: Build static app
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          REQUIRE_APP_CREDENTIALS: ${{ github.repository == 'keyang556/x32gram' }}
+        run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

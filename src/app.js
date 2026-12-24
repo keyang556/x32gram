@@ -1,6 +1,20 @@
 import {nextIndex,stableSelection} from './navigation.mjs';
 import {demoAdapter} from './demo.js';
+import {countryOptions,defaultCountry,normalizePhone} from './phone.mjs';
+import {messageParts,messageSummary} from './message-summary.mjs';
 const $=id=>document.getElementById(id);
+const deploymentConfig=window.__X32GRAM_APP_CONFIG__||null;
+const country=$('country'),options=countryOptions('zh-TW');
+for(const item of options){const opt=document.createElement('option');opt.value=item.code;opt.textContent=item.name+' (+'+item.callingCode+')';country.append(opt)}
+country.value=defaultCountry(navigator.languages||[navigator.language]);
+function updateCountry(){const info=options.find(x=>x.code===country.value);$('countryPrefix').textContent=info?'+'+info.callingCode:'';}
+country.addEventListener('change',()=>{updateCountry();clearFieldErrors('phone')});updateCountry();
+function restoreLogin(){
+ $('login').reset();country.value=defaultCountry(navigator.languages||[navigator.language]);updateCountry();$('apiSettings').open=!deploymentConfig;
+ $('apiId').required=!deploymentConfig;$('apiHash').required=!deploymentConfig;
+ $('appConfigStatus').textContent=deploymentConfig?'此站已內建 Telegram 應用程式憑證，可直接輸入電話號碼登入。若要改用自己的 API 憑證，請展開應用程式設定。':'此站沒有內建 API 憑證，請輸入自己的 API ID 和 hash。';
+}
+restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
 let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
 const say=s=>{if($('status').textContent!==s)$('status').textContent=s};
@@ -9,15 +23,15 @@ function clearFieldErrors(...ids){for(const id of ids)fieldError(id,'');}
 for(const id of ['apiId','apiHash','phone','messageText','attachment'])$(id).addEventListener(id==='attachment'?'change':'input',()=>clearFieldErrors(id));
 const error=s=>{$('error').textContent=s};
 const fail=e=>error('操作未完成。請檢查連線、權限或 Telegram 狀態，再重試。'); // do not echo auth/phone/session material
-const date=m=>new Date(m.date*1000).toLocaleString('zh-TW',{dateStyle:'short',timeStyle:'short'});
-const size=n=>n? n<1024?`${n} B`:n<1024*1024?`${(n/1024).toFixed(1)} KiB`:`${(n/1024/1024).toFixed(1)} MiB`:'';
 const button=(text,click)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.addEventListener('click',click);return b};
 const span=(text,cls)=>{const b=document.createElement('span');b.className=cls;b.textContent=text;return b};
 const findMsg=()=>history.find(m=>String(m.id)===selectedMessage);
-const msgLabel=m=>[m.sender,m.out?'你傳送的訊息':'',m.text||'',m.file?[m.file.kind,m.file.name,size(m.file.size)].filter(Boolean).join('，'):'',m.replyTo?'回覆 '+(history.find(x=>x.id===m.replyTo)?.sender||'先前訊息')+(history.find(x=>x.id===m.replyTo)?.text?'：'+history.find(x=>x.id===m.replyTo).text:'' ):'',m.edited?'已編輯':'',m.restricted?'禁止轉傳或儲存':'',date(m)].filter(Boolean).join('，');
+const currentChat=()=>dialogs.find(d=>d.id===current);
+const msgLabel=m=>messageSummary(m,currentChat(),history);
+const rowSelector='[data-id]';
 function setRoving(container,id,focus=false){
- const buttons=[...container.querySelectorAll('button[data-id]')];let target;
- for(const b of buttons){const active=b.dataset.id===String(id);b.tabIndex=active?0:-1;b.setAttribute('aria-current',active?'true':'false');if(active) target=b;}
+ const rows=[...container.querySelectorAll(rowSelector)];let target;
+ for(const row of rows){const active=row.dataset.id===String(id);row.tabIndex=active?0:-1;if(container.id==='history')row.setAttribute('aria-selected',String(active));else row.setAttribute('aria-current',String(active));if(active)target=row;}
  if(focus&&target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
  return target;
 }
@@ -30,9 +44,9 @@ function chooseMsg(id,focus=false){
 function queueRead(mid){if(!adapter||!current||adapter.demo||!Number.isInteger(mid))return;const id=current,a=adapter;if(mid<=(lastRead.get(id)||0))return;clearTimeout(readTimer);readTimer=setTimeout(async()=>{if(adapter!==a||current!==id)return;try{await a.markRead(id,mid);lastRead.set(id,mid)}catch{}},400);}
 function chooseChat(id,focus=false){selectedChat=String(id);setRoving($('chatList'),selectedChat,focus);}
 function movement(container,e,onSelect,other){
- const b=e.target.closest('button[data-id]');
+ const b=e.target.closest(rowSelector);
  if(!b||e.target!==b||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
- const buttons=[...container.querySelectorAll('button[data-id]')];
+ const buttons=[...container.querySelectorAll(rowSelector)];
  const idx=buttons.indexOf(b);const newIdx=nextIndex(e.key,idx,buttons.length);
  if(newIdx!==null&&newIdx>=0){e.preventDefault();if(container.id==='history'&&idx===0&&e.key==='ArrowUp'){older(true);return;}onSelect(buttons[newIdx].dataset.id,true);return;}
  other?.(e,b);
@@ -56,27 +70,28 @@ function renderChats(){
  if(!count){const li=document.createElement('li');li.textContent='沒有符合的聊天';list.append(li)}
 }
 function renderHistory({focus=false}={}){
- const oldFocus=document.activeElement?.closest('#history button')?.dataset.id;
+ const oldFocus=document.activeElement?.closest('#history [data-id]')?.dataset.id;
  selectedMessage=stableSelection(history,selectedMessage,true);
- const list=$('history'); const oldRows=new Map([...list.querySelectorAll('button[data-id]')].map(b=>[b.dataset.id,b.parentElement]));
- list.querySelectorAll('li:not(:has(button[data-id]))').forEach(n=>n.remove());
+ const list=$('history'),oldRows=new Map([...list.querySelectorAll('[data-id]')].map(row=>[row.dataset.id,row]));
  let cursor=list.firstElementChild;
- for(const m of history){
-  const label=msgLabel(m);let li=oldRows.get(String(m.id));let b=li?.querySelector('button');
-  if(li){oldRows.delete(String(m.id));if(b.dataset.label!==label){b.dataset.label=label;b.replaceChildren();}else{if(li!==cursor)list.insertBefore(li,cursor);cursor=li.nextElementSibling;continue;}}
-  else{li=document.createElement('li');li.setAttribute('role','listitem');b=button('',()=>{chooseMsg(m.id);showActions(b)});b.dataset.id=String(m.id);b.dataset.label=label;b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight');b.addEventListener('focus',()=>{chooseMsg(m.id);queueRead(m.id)});b.addEventListener('contextmenu',e=>{e.preventDefault();chooseMsg(m.id);showActions(b)});li.append(b)}
-  // Visible text is the native button name; no aria-label overrides or hidden label-only text.
-  b.append(span(m.sender+(m.out?'，你傳送的訊息':''),'msgMeta'));
-  if(m.text)b.append(span(m.text,'msgBody'));
-  if(m.file)b.append(span([m.file.kind,m.file.name,size(m.file.size)].filter(Boolean).join('，'),'msgBody'));
-  if(m.replyTo){const quoted=history.find(x=>x.id===m.replyTo);b.append(span('回覆 '+(quoted?.sender||'先前訊息')+(quoted?.text?'：'+quoted.text:''),'msgMeta'))}
-  if(m.edited)b.append(span('已編輯','msgMeta'));
-  if(m.restricted)b.append(span('禁止轉傳或儲存','msgMeta'));
-  b.append(span(date(m),'msgMeta'));
-  if(li!==cursor)list.insertBefore(li,cursor);cursor=li.nextElementSibling;
+ for(const [index,m] of history.entries()){
+  const label=msgLabel(m);let row=oldRows.get(String(m.id));
+  if(row){oldRows.delete(String(m.id));}else{
+   row=document.createElement('li');row.setAttribute('role','option');row.dataset.id=String(m.id);
+   row.tabIndex=-1;row.setAttribute('aria-selected','false');
+   row.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight');
+   // A row is a selectable option; clicks choose it. Actions open with Enter
+   // or ContextMenu, or with the labelled toolbar button (no nested controls).
+   row.addEventListener('click',()=>chooseMsg(m.id,true));
+   row.addEventListener('focus',()=>{chooseMsg(m.id);queueRead(m.id)});
+   row.addEventListener('contextmenu',e=>{e.preventDefault();chooseMsg(m.id,true);showActions(row)});
+  }
+  row.setAttribute('aria-posinset',String(index+1));row.setAttribute('aria-setsize',String(history.length));
+  if(row.dataset.label!==label){row.dataset.label=label;row.replaceChildren();for(const p of messageParts(m,currentChat(),history))row.append(span(p.text,p.cls));}
+  if(row!==cursor)list.insertBefore(row,cursor);cursor=row.nextElementSibling;
  }
- for(const li of oldRows.values())li.remove();
- if(selectedMessage!==null)chooseMsg(selectedMessage,focus||(!!oldFocus&&document.activeElement?.getAttribute('data-id')!==selectedMessage));
+ for(const row of oldRows.values())row.remove();
+ if(selectedMessage!==null)chooseMsg(selectedMessage,focus||(!!oldFocus&&document.activeElement?.dataset.id!==selectedMessage));
  else {$('selectionStatus').textContent='沒有訊息';$('prev').disabled=$('next').disabled=$('actions').disabled=true;}
 }
 async function refreshChats(){dialogs=await adapter.dialogs(chatLimit);renderChats()}
@@ -127,7 +142,7 @@ function showActions(opener){
 $('actionsDialog').addEventListener('close',()=>{if(actionOpener?.isConnected&&document.activeElement===document.body)actionOpener.focus();});
 $('closeActions').addEventListener('click',closeActions);
 $('chatList').addEventListener('keydown',e=>movement($('chatList'),e,chooseChat,(e,b)=>{if(e.key==='ArrowRight'){e.preventDefault();openChat(b.dataset.id)}}));
-$('history').addEventListener('keydown',e=>movement($('history'),e,chooseMsg,(e,b)=>{if((e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}}));
+$('history').addEventListener('keydown',e=>movement($('history'),e,chooseMsg,(e,b)=>{if(e.key==='Enter'||(e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}}));
 $('filter').addEventListener('input',()=>{renderChats();clearTimeout(filterTimer);filterTimer=setTimeout(()=>say($('chatCount').textContent),250)});
 $('moreChats').addEventListener('click',async()=>{chatLimit+=50;try{await refreshChats();say('已載入 '+dialogs.length+' 個聊天')}catch(e){fail(e)}});
 $('prev').addEventListener('click',()=>moveMessage(-1));$('next').addEventListener('click',()=>moveMessage(1));$('actions').addEventListener('click',()=>showActions($('actions')));$('older').addEventListener('click',older);$('refresh').addEventListener('click',refreshHistory);
@@ -146,8 +161,8 @@ function announceIncoming(){incomingCount++;clearTimeout(incomingTimer);incoming
 async function begin(a){adapter=a;$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.account;$('logout').textContent=a.demo?'離開示範':'登出 Telegram';unsubscribe=a.subscribe((id,m)=>{const d=dialogs.find(d=>d.id===id);if(id===current){merge([m]);renderHistory();if(!m.out)announceIncoming();}else if(d){d.unread++;renderChats();if(!m.out)announceIncoming();}});await refreshChats();say('已載入聊天列表');if(selectedChat)focusChat();else $('filter').focus();}
 $('demoBtn').addEventListener('click',async()=>{try{await begin(demoAdapter())}catch(e){fail(e)}});
 function ask(label,type='password'){return new Promise((resolve,reject)=>{const d=$('authDialog'),form=$('authStep'),input=$('authValue');$('authLabel').textContent=label;input.type=type;input.value='';let finished=false;function cleanup(){form.removeEventListener('submit',submit);d.removeEventListener('cancel',cancel);$('cancelAuth').removeEventListener('click',cancel);input.value='';if(d.open)d.close()}function submit(e){e.preventDefault();if(finished)return;finished=true;const val=input.value;cleanup();resolve(val)}function cancel(e){e.preventDefault();if(finished)return;finished=true;cleanup();reject(Error('AUTH_USER_CANCEL'))}form.addEventListener('submit',submit);d.addEventListener('cancel',cancel);$('cancelAuth').addEventListener('click',cancel);d.showModal();input.focus()})}
-$('login').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const credentials={apiId:Number($('apiId').value),apiHash:$('apiHash').value,phone:$('phone').value.trim()};clearFieldErrors('apiId','apiHash','phone');error('');const invalid=[];if(!Number.isSafeInteger(credentials.apiId)||credentials.apiId<=0){fieldError('apiId','請輸入有效的正整數 API ID。');invalid.push('apiId')}if(!/^[0-9a-fA-F]{32}$/.test(credentials.apiHash)){fieldError('apiHash','請輸入 32 個十六進位字元。');invalid.push('apiHash')}if(!/^\+[1-9][0-9]{5,14}$/.test(credentials.phone)){fieldError('phone','請輸入 + 國碼及純數字電話號碼，不含空格。');invalid.push('phone')}if(invalid.length){say('登入表單有 '+invalid.length+' 個欄位需要修正。');$(invalid[0]).focus();return}busy=true;$('loginBtn').disabled=true;error('');say('開始與 Telegram 連線…');try{const {connectTelegram}=await import('./telegram.js');const a=await connectTelegram(credentials,ask,()=>error('Telegram 拒絕登入或驗證失敗'));$('login').reset();await begin(a)}catch(e){try{if(adapter)await adapter.logout()}catch{}adapter=null;fail(e);$('loginBtn').disabled=false;$('loginBtn').focus()}finally{credentials.apiHash=credentials.phone='';busy=false;$('loginBtn').disabled=false}});
-$('logout').addEventListener('click',async()=>{if(busy)return;if(!adapter.demo&&!await confirmAction('登出 Telegram？','撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;busy=true;try{await adapter.logout();unsubscribe?.();sponsorObserver?.disconnect();adapter=null;clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();dialogs=[];history=[];current=selectedChat=selectedMessage=null;generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent='請選擇聊天';$('messageText').value='';$('attachment').value='';$('filter').value='';clearReply();$('login').reset();$('app').hidden=true;$('welcome').hidden=false;say('已離開');$('demoBtn').focus()}catch(e){fail(e);say('遠端登出失敗：請在 Telegram 的裝置設定撤銷該工作階段。')}finally{busy=false}});
+$('login').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const manual=!!($('apiId').value.trim()||$('apiHash').value.trim())||!deploymentConfig;const credentials={apiId:manual?Number($('apiId').value):deploymentConfig.apiId,apiHash:manual?$('apiHash').value.trim():deploymentConfig.apiHash,phone:normalizePhone($('phone').value,country.value)};clearFieldErrors('apiId','apiHash','phone');error('');const invalid=[];if(!Number.isSafeInteger(credentials.apiId)||credentials.apiId<=0||credentials.apiId>2147483647){$('apiSettings').open=true;fieldError('apiId','請輸入有效的正整數 API ID。');invalid.push('apiId')}if(!/^[0-9a-fA-F]{32}$/.test(credentials.apiHash)){$('apiSettings').open=true;fieldError('apiHash','請輸入 32 個十六進位字元。');invalid.push('apiHash')}if(!credentials.phone){fieldError('phone','請確認所選國家及電話號碼，或輸入完整國際號碼。');invalid.push('phone')}if(invalid.length){say('登入表單有 '+invalid.length+' 個欄位需要修正。');$(invalid[0]).focus();return}busy=true;$('loginBtn').disabled=true;error('');say('開始與 Telegram 連線…');try{const {connectTelegram}=await import('./telegram.js');const a=await connectTelegram(credentials,ask,()=>error('Telegram 拒絕登入或驗證失敗'));restoreLogin();await begin(a)}catch(e){try{if(adapter)await adapter.logout()}catch{}adapter=null;fail(e);$('loginBtn').disabled=false;$('loginBtn').focus()}finally{credentials.apiHash=credentials.phone='';busy=false;$('loginBtn').disabled=false}});
+$('logout').addEventListener('click',async()=>{if(busy)return;if(!adapter.demo&&!await confirmAction('登出 Telegram？','撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;busy=true;try{await adapter.logout();unsubscribe?.();sponsorObserver?.disconnect();adapter=null;clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();dialogs=[];history=[];current=selectedChat=selectedMessage=null;generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent='請選擇聊天';$('messageText').value='';$('attachment').value='';$('filter').value='';clearReply();restoreLogin();$('app').hidden=true;$('welcome').hidden=false;say('已離開');$('demoBtn').focus()}catch(e){fail(e);say('遠端登出失敗：請在 Telegram 的裝置設定撤銷該工作階段。')}finally{busy=false}});
 $('helpBtn').addEventListener('click',()=>{$('helpDialog').showModal();$('helpTitle').focus()});$('closeHelp').addEventListener('click',()=>$('helpDialog').close());
 
 // Native modal dialogs isolate background controls. Explicitly wrap Tab before
