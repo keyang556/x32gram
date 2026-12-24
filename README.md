@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 3
+# x32gram — 0.1.0 alpha 4
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no persisted session or analytics. This is not a security-audited release; use an isolated test account first.
 
@@ -13,7 +13,7 @@ For real use, obtain your own application API ID and hash at https://my.telegram
 - Chat list: Up/Down, Home/End, Enter or Right.
 - Message list: chronological older to newer. Up/Down moves **exactly one message**; Home/End and PageUp/PageDown jump; focus remains on the same message ID when older or new messages are added. Enter, Shift+F10 or context menu opens actions. Left returns to chats; Right or Escape enters composer.
 - Composer: Escape returns to the selected message. Ctrl+Enter sends; Enter inserts a line break; composition events do not submit.
-- A single tab stop per list; message history is a listbox whose focusable options expose sender where relevant, reply/forward context, text, file name/size, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
+- Chat list has a single tab stop; message history is an ordered list with one native level-3 heading and a separate message-options button per message. Tab goes from that heading to its own options button, then to the next heading. NVDA browse mode can navigate headings with H or 3. Each heading exposes sender where relevant, reply recipient, current text/file, original message, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
 - NVDA in focus mode should pass arrow keys to the page; use NVDA+Space if the browser's virtual cursor intercepts them. Manual NVDA / Narrator / TalkBack tests are still required.
 - No focus stealing on incoming messages; status text, visible focus styles, native modal restoration. Contrast checked against stated palette; not a WCAG certification.
 
@@ -64,4 +64,8 @@ Independent deployment: create your own application at my.telegram.org. Either s
 
 The country/region code selector has 245 options from libphonenumber-js metadata, accessible via a native select. The initial selection follows browser locale; local and full-form international numbers are normalized to E.164. For actual login use an isolated test account until the release is verified.
 
-Message history now uses a single-select listbox with options, not individual buttons. The summary follows the design of Unigram ChatHistoryViewItem and MessageBubble.GetAutomationName (sender in incoming groups, reply/forward, file and body, edited state, sent/received time, confirmed read state only where available). The selected row provides position within the loaded history; action buttons stay outside the listbox. The native role is more similar to a desktop list item but the exact NVDA speech and focus mode behavior still require real NVDA testing. Click selects a row; Enter or Shift+F10 opens its actions. 
+Alpha 3 used a single-select listbox with options, not individual buttons. This was superseded by the native list/heading structure in Alpha 4. The summary follows the design of Unigram ChatHistoryViewItem and MessageBubble.GetAutomationName (sender in incoming groups, reply/forward, file and body, edited state, sent/received time, confirmed read state only where available). The selected row provides position within the loaded history; action buttons stay outside the listbox. The native role is more similar to a desktop list item but the exact NVDA speech and focus mode behavior still require real NVDA testing. Click selects a row; Enter or Shift+F10 opens its actions.
+
+## Alpha 4: Messenger-style message navigation
+
+Native list items contain a focusable level-3 heading (the complete message) followed by a labelled message-options button. Tab reaches the message-specific button, then the next heading; Shift+Tab returns. Arrow keys on headings retain chronological navigation and older pagination. The layout supports NVDA H/3 heading navigation in browse mode; actual NVDA testing remains pending. Reply text is read in the order: reply recipient → current message → original message, then status/time. If the original message is not loaded, we announce that instead of guessing its content.

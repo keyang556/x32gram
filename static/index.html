@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 3</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 4</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
@@ -46,10 +46,10 @@
 <h2 id="conversationTitle" tabindex="-1">請選擇聊天</h2>
 <div id="conversationControls" hidden>
 <div class="bar"><button id="backChats" type="button">回到聊天列表</button><button id="toLast" type="button">前往最新訊息</button><button id="toCompose" type="button">前往輸入框</button><button id="refresh" type="button">重新整理</button></div>
-<p id="messageHint">聚焦訊息後，↑ 舊一則、↓ 新一則，Home／End 移到清單兩端。在最舊訊息再按 ↑ 會載入更早的訊息。Enter 或 Shift+F10 開啟目前訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式；也可用上一則及下一則按鈕。</p>
+<p id="messageHint">每則訊息為三級標題，可用螢幕閱讀器的標題導覽瀏覽；Tab 移至該則訊息的選項按鈕。聚焦標題後，↑ 舊一則、↓ 新一則，Home／End 移到清單兩端。在最舊訊息再按 ↑ 會載入更早的訊息。訊息標題上按 Enter 或 Shift+F10 開啟目前訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式；也可用上一則及下一則按鈕。</p>
 <div class="bar"><button id="older" type="button">載入較舊訊息</button><button id="prev" type="button">上一則訊息</button><button id="next" type="button">下一則訊息</button><button id="actions" type="button">目前訊息操作</button></div>
 <p id="selectionStatus"></p>
-<ol id="history" role="listbox" aria-orientation="vertical" class="items messages" aria-label="聊天訊息（從舊到新）" aria-describedby="messageHint"></ol>
+<ol id="history" role="list" class="items messages" aria-label="聊天訊息（從舊到新）" aria-describedby="messageHint"></ol>
 <section id="sponsors" aria-label="贊助訊息" hidden></section>
 <form id="composer"><p id="replyInfo" hidden></p><button id="cancelReply" type="button" hidden>取消回覆或編輯</button>
 <label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="composeHint replyInfo messageTextError"></textarea>
@@ -62,7 +62,7 @@
 <dialog id="actionsDialog" aria-labelledby="actionsTitle" aria-describedby="actionSummary"><h2 id="actionsTitle">訊息操作</h2><p id="actionSummary"></p><div id="actionButtons" class="dialogButtons"></div><button id="closeActions" type="button">關閉</button></dialog>
 <dialog id="authDialog" aria-labelledby="authTitle"><form id="authStep" autocomplete="off"><h2 id="authTitle">Telegram 登入</h2><label id="authLabel" for="authValue">登入驗證</label><input id="authValue" type="password" autocomplete="off" required><button type="submit">確認</button><button id="cancelAuth" type="button">取消登入</button></form></dialog>
 <dialog id="confirmDialog" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmDescription"><h2 id="confirmTitle">確認操作</h2><p id="confirmDescription"></p><div class="bar"><button id="cancelConfirm" type="button" autofocus>取消</button><button id="acceptConfirm" type="button">確認</button></div></dialog>
-<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：每則訊息為三級標題，Tab 到該則訊息選項；以 NVDA 的 H／3 瀏覽標題，或聚焦標題後以上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
 <footer><p><a href="https://github.com/keyang556/x32gram" target="_blank" rel="noopener noreferrer">GitHub 原始碼（新分頁）</a> · 實驗版 · 支援本機測試與靜態主機部署。尚未完成通話及所有 Telegram 功能。</p></footer>
 <script src="./deployment-config.js" defer></script>
 <script src="./app.js" defer></script>

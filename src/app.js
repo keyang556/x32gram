@@ -1,7 +1,7 @@
 import {nextIndex,stableSelection} from './navigation.mjs';
 import {demoAdapter} from './demo.js';
 import {countryOptions,defaultCountry,normalizePhone} from './phone.mjs';
-import {messageParts,messageSummary} from './message-summary.mjs';
+import {messageSummary} from './message-summary.mjs';
 const $=id=>document.getElementById(id);
 const deploymentConfig=window.__X32GRAM_APP_CONFIG__||null;
 const country=$('country'),options=countryOptions('zh-TW');
@@ -24,19 +24,22 @@ for(const id of ['apiId','apiHash','phone','messageText','attachment'])$(id).add
 const error=s=>{$('error').textContent=s};
 const fail=e=>error('操作未完成。請檢查連線、權限或 Telegram 狀態，再重試。'); // do not echo auth/phone/session material
 const button=(text,click)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.addEventListener('click',click);return b};
-const span=(text,cls)=>{const b=document.createElement('span');b.className=cls;b.textContent=text;return b};
 const findMsg=()=>history.find(m=>String(m.id)===selectedMessage);
 const currentChat=()=>dialogs.find(d=>d.id===current);
 const msgLabel=m=>messageSummary(m,currentChat(),history);
 const rowSelector='[data-id]';
 function setRoving(container,id,focus=false){
  const rows=[...container.querySelectorAll(rowSelector)];let target;
- for(const row of rows){const active=row.dataset.id===String(id);row.tabIndex=active?0:-1;if(container.id==='history')row.setAttribute('aria-selected',String(active));else row.setAttribute('aria-current',String(active));if(active)target=row;}
+ for(const row of rows){const active=row.dataset.id===String(id);row.tabIndex=active?0:-1;row.setAttribute('aria-current',String(active));if(active)target=row;}
  if(focus&&target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
  return target;
 }
 function chooseMsg(id,focus=false){
- selectedMessage=String(id);setRoving($('history'),selectedMessage,focus);
+ selectedMessage=String(id);
+ const headings=[...$('history').querySelectorAll('h3[data-id]')];
+ let target;
+ for(const heading of headings){const selected=heading.dataset.id===selectedMessage;heading.parentElement.classList.toggle('is-current',selected);if(selected)target=heading;}
+ if(focus&&target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
  const i=history.findIndex(m=>String(m.id)===selectedMessage);
  $('selectionStatus').textContent=i<0?'沒有訊息':`已選取第 ${i+1} 則，共 ${history.length} 則已載入`;
  $('prev').disabled=i<0;$('next').disabled=i<0||i>=history.length-1;$('actions').disabled=i<0;
@@ -70,28 +73,30 @@ function renderChats(){
  if(!count){const li=document.createElement('li');li.textContent='沒有符合的聊天';list.append(li)}
 }
 function renderHistory({focus=false}={}){
- const oldFocus=document.activeElement?.closest('#history [data-id]')?.dataset.id;
+ const focusedRow=document.activeElement?.closest('#history li');
+ const oldFocus=focusedRow?.querySelector('h3[data-id]')?.dataset.id;
  selectedMessage=stableSelection(history,selectedMessage,true);
- const list=$('history'),oldRows=new Map([...list.querySelectorAll('[data-id]')].map(row=>[row.dataset.id,row]));
+ const list=$('history'),oldRows=new Map([...list.querySelectorAll('h3[data-id]')].map(h=>[h.dataset.id,h.parentElement]));
  let cursor=list.firstElementChild;
  for(const [index,m] of history.entries()){
-  const label=msgLabel(m);let row=oldRows.get(String(m.id));
-  if(row){oldRows.delete(String(m.id));}else{
-   row=document.createElement('li');row.setAttribute('role','option');row.dataset.id=String(m.id);
-   row.tabIndex=-1;row.setAttribute('aria-selected','false');
-   row.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight');
-   // A row is a selectable option; clicks choose it. Actions open with Enter
-   // or ContextMenu, or with the labelled toolbar button (no nested controls).
-   row.addEventListener('click',()=>chooseMsg(m.id,true));
-   row.addEventListener('focus',()=>{chooseMsg(m.id);queueRead(m.id)});
-   row.addEventListener('contextmenu',e=>{e.preventDefault();chooseMsg(m.id,true);showActions(row)});
+  const id=String(m.id),label=msgLabel(m);let row=oldRows.get(id);
+  let heading,options;
+  if(row){oldRows.delete(id);heading=row.querySelector('h3');options=row.querySelector('button');}else{
+   row=document.createElement('li');row.setAttribute('role','listitem');
+   heading=document.createElement('h3');heading.dataset.id=id;
+   heading.tabIndex=0;heading.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight');
+   options=button('訊息選項',()=>{chooseMsg(id);showActions(options)});options.setAttribute('aria-haspopup','dialog');
+   heading.addEventListener('click',()=>chooseMsg(id,true));
+   for(const control of [heading,options])control.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});
+   row.addEventListener('contextmenu',e=>{e.preventDefault();const trigger=e.target===options?options:heading;trigger.focus();chooseMsg(id);showActions(trigger)});
+   row.append(heading,options);
   }
-  row.setAttribute('aria-posinset',String(index+1));row.setAttribute('aria-setsize',String(history.length));
-  if(row.dataset.label!==label){row.dataset.label=label;row.replaceChildren();for(const p of messageParts(m,currentChat(),history))row.append(span(p.text,p.cls));}
+  if(heading.textContent!==label)heading.textContent=label;
+  options.setAttribute('aria-label','訊息選項，第 '+(index+1)+' 則');
   if(row!==cursor)list.insertBefore(row,cursor);cursor=row.nextElementSibling;
  }
  for(const row of oldRows.values())row.remove();
- if(selectedMessage!==null)chooseMsg(selectedMessage,focus||(!!oldFocus&&document.activeElement?.dataset.id!==selectedMessage));
+ if(selectedMessage!==null)chooseMsg(selectedMessage,focus||(!!oldFocus&&(!document.activeElement?.closest('#history li')||oldFocus!==selectedMessage)));
  else {$('selectionStatus').textContent='沒有訊息';$('prev').disabled=$('next').disabled=$('actions').disabled=true;}
 }
 async function refreshChats(){dialogs=await adapter.dialogs(chatLimit);renderChats()}
@@ -123,7 +128,7 @@ async function older(step=false){if(!current||busy||!history.length||loadingOlde
 function moveMessage(delta){const i=history.findIndex(m=>String(m.id)===selectedMessage);const m=history[i+delta];if(m)chooseMsg(m.id,true);else if(delta<0&&i===0){focusHistory();older(true)}}
 function focusCompose(){$('messageText').focus()}
 function focusChat(){if(selectedChat)setRoving($('chatList'),selectedChat,true);else $('filter').focus()}
-function focusHistory(){if(selectedMessage)setRoving($('history'),selectedMessage,true);else focusCompose()}
+function focusHistory(){if(selectedMessage)chooseMsg(selectedMessage,true);else focusCompose()}
 function progress(v){$('transferWrap').hidden=false;let n=Math.max(0,Math.min(100,Math.round(v*100)));if(!Number.isFinite(n))return;$('transfer').value=n;$('transferText').textContent=n+'%';const bucket=Math.floor(n/10);if(bucket>lastProgressBucket){lastProgressBucket=bucket;say('傳輸進度 '+(bucket*10)+'%')}}
 function finishTransfer(){$('transferWrap').hidden=true;lastProgressBucket=-1;}
 function confirmAction(title,description,acceptLabel){return new Promise(resolve=>{const d=$('confirmDialog'),opener=document.activeElement;let confirmed=false;$('confirmTitle').textContent=title;$('confirmDescription').textContent=description;$('acceptConfirm').textContent=acceptLabel;const cancel=()=>d.close(),accept=()=>{confirmed=true;d.close()};$('cancelConfirm').addEventListener('click',cancel,{once:true});$('acceptConfirm').addEventListener('click',accept,{once:true});d.addEventListener('close',()=>{$('cancelConfirm').removeEventListener('click',cancel);$('acceptConfirm').removeEventListener('click',accept);if(opener?.isConnected)opener.focus();resolve(confirmed)},{once:true});d.showModal();$('cancelConfirm').focus()})}
@@ -142,7 +147,16 @@ function showActions(opener){
 $('actionsDialog').addEventListener('close',()=>{if(actionOpener?.isConnected&&document.activeElement===document.body)actionOpener.focus();});
 $('closeActions').addEventListener('click',closeActions);
 $('chatList').addEventListener('keydown',e=>movement($('chatList'),e,chooseChat,(e,b)=>{if(e.key==='ArrowRight'){e.preventDefault();openChat(b.dataset.id)}}));
-$('history').addEventListener('keydown',e=>movement($('history'),e,chooseMsg,(e,b)=>{if(e.key==='Enter'||(e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}}));
+$('history').addEventListener('keydown',e=>{
+ const heading=e.target.closest('#history li')?.querySelector('h3[data-id]');
+ if(!heading||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+ if(e.target===heading){
+  movement($('history'),e,chooseMsg,(e,b)=>{if(e.key==='Enter'||(e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}});
+ }else if(e.target.matches('button')){
+  if((e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(e.target)}
+  else if(e.key==='Escape'){e.preventDefault();chooseMsg(heading.dataset.id,true)}
+ }
+});
 $('filter').addEventListener('input',()=>{renderChats();clearTimeout(filterTimer);filterTimer=setTimeout(()=>say($('chatCount').textContent),250)});
 $('moreChats').addEventListener('click',async()=>{chatLimit+=50;try{await refreshChats();say('已載入 '+dialogs.length+' 個聊天')}catch(e){fail(e)}});
 $('prev').addEventListener('click',()=>moveMessage(-1));$('next').addEventListener('click',()=>moveMessage(1));$('actions').addEventListener('click',()=>showActions($('actions')));$('older').addEventListener('click',older);$('refresh').addEventListener('click',refreshHistory);
