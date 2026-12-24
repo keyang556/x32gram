@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 18
+# x32gram — 0.1.0 alpha 19
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -213,3 +213,9 @@ The native composer label follows LINE MR and the author's [UnigramPlus fork 6.1
 - Desktop message history now has native H3 section/divider headings and H4 individual message headings. Use NVDA 3 for dividers and 4 for messages. Arrow keys from the divider move to adjacent messages; ordinary message navigation still advances one message. Mobile keeps single message buttons. Ordinary quoted replies remain part of the message, not a new H5. Google Chat's [official screen-reader documentation](https://support.google.com/chat/answer/7652236?hl=en) describes thread counts and navigation, not an H5 contract.
 - The portable settings format v3 includes entry focus; v1/v2 remain importable and do not overwrite this new preference.
 - 繁體中文：一般設定可選擇進入聊天室時預設焦點，未讀分隔為預設；也可選最後訊息或訊息編輯區。H3 為訊息分段／未讀分隔，H4 為桌面個別訊息。未讀過多時明確標示目前還有較早未讀尚未載入。
+
+## Alpha 19: authored rich headings and keyboard context menus
+
+- Render Telegram layer-237 RichMessage text structure as native HTML elements using a bounded, allowlisted DOM renderer, not raw HTML. Authored PageBlockHeading1–6 retain H1–H6; legacy title/subtitle/header/subheader retain their corresponding levels. Paragraphs, selected inline formatting, lists, block quotes and preformatted text are rendered. Desktop rich content is expanded by default; mobile has an independent native disclosure. Ordinary H4 message headings and mobile message buttons keep one concise focus summary. Rich content is capped (40,000 characters, 320 nodes, depth 16); unsupported media/blocks and partial delivery are identified, not silently reconstructed. No external content is fetched. Original rich messages cannot be destructively flattened by the plain-text editing command.
+- Shift+F10 and the Context Menu key on chat/message rows now use a capture-phase app command; prevent the browser default and suppress the subsequent contextmenu event while focus moves into the app dialog. Keyboard-origin contextmenu without keydown also works. Text inputs retain the normal browser menu and deliberate pointer link menus remain available. Reference: [Telegram Web K keyboard context menu](https://github.com/morethanwords/tweb/blob/master/src/helpers/dom/attachContextMenuListener.ts#L41).
+- 繁體中文：Rich Message 保留內容原本的 H1～H6，不將引用當作新訊息或強制使用 H5；不支援或未載入的部分會有提示。Shift+F10／選單鍵在聊天與訊息上只觸發應用程式的選單（瀏覽器實際傳遞事件時），輸入框保留原生選單。

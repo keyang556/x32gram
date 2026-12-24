@@ -3,7 +3,7 @@
 export function messageTabIndex({mobile=false,selected=false}={}){return mobile||selected?0:-1;}
 export function applyMessageTabStops(row,{mobile=false,selected=false}={}){
  const tabIndex=messageTabIndex({mobile,selected});
- for(const element of row.querySelectorAll('.message-focus,.message-voice,.message-download,.message-original,.message-link,.message-options'))element.tabIndex=tabIndex;
+ for(const element of row.querySelectorAll('.message-focus,.message-voice,.message-download,.message-original,.message-link,.message-rich-toggle,.message-options'))element.tabIndex=tabIndex;
 }
 export function orderMessageControls(row){
  const options=row.querySelector('.message-options');

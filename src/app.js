@@ -1,3 +1,5 @@
+import {contextMenuShortcut,keyboardContextMenuEvent} from './context-menu.mjs';
+import {renderRichMessage} from './rich-message.mjs';
 import {normalizeChatEntry,unreadSnapshot,unreadBoundary} from './chat-entry.mjs';
 import {composerFieldName} from './composer-name.mjs';
 import {createPinUI} from './message-pin-ui.mjs';
@@ -451,6 +453,23 @@ function renderHistory({focus=false}={}){
   const primary=row.querySelector('.message-focus'),options=row.querySelector('.message-options');
   if(primary.textContent!==label)primary.textContent=label;
   if(options){options.textContent=t('訊息選項');options.setAttribute('aria-label',t('訊息選項，第 {index} 則',{index:index+1}));}
+  let rich=row.querySelector(':scope > .message-rich');
+  if(m.rich){
+   if(!rich){
+    rich=document.createElement('details');rich.className='message-rich';rich.open=!mobile();
+    const toggle=document.createElement('summary');toggle.className='message-rich-toggle';
+    toggle.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});
+    const article=document.createElement('article');article.className='rich-article';
+    rich.append(toggle,article);row.insertBefore(rich,primary.nextElementSibling);
+   }
+   const toggle=rich.firstElementChild,article=rich.lastElementChild;
+   const detailsLabel=t('豐富訊息內容');if(toggle.textContent!==detailsLabel)toggle.textContent=detailsLabel;
+   // Do not replace an unchanged tree on incoming messages, preserving
+   // disclosure state and screen-reader reading position.
+   if(rich.model!==m.rich||rich.locale!==getLocale()){
+    rich.model=m.rich;rich.locale=getLocale();article.replaceChildren(renderRichMessage(m.rich,document,t));
+   }
+  }else rich?.remove();
   // Media and quote controls are sibling native controls, never nested in
   // the message activation target. Text-only messages take one swipe on mobile.
   let voicePlay=row.querySelector('.message-voice');
@@ -622,7 +641,7 @@ const drafts=new Map();
 function saveDraft(){if(current)drafts.set(current,{text:$('messageText').value,replyTo,replyTarget,editId});}
 function restoreDraft(){
  const d=drafts.get(current);if(!d)return;$('messageText').value=d.text;
- if(d.editId&&history.some(m=>m.id===d.editId&&m.out)){editId=d.editId;$('send').textContent=t('儲存編輯');$('cancelReply').hidden=false}
+ if(d.editId&&history.some(m=>m.id===d.editId&&m.out&&!m.rich)){editId=d.editId;$('send').textContent=t('儲存編輯');$('cancelReply').hidden=false}
  else if(d.replyTo){const m=history.find(m=>m.id===d.replyTo)||d.replyTarget;if(m?.id===d.replyTo&&!deletedCurrentIds.has(m.id)){replyTo=m.id;replyTarget=m;$('cancelReply').hidden=false}}
  refreshReplyPreview();refreshComposerName();
 }
@@ -999,7 +1018,7 @@ function showActions(opener){
  const id=current;actionOpener=opener;$('actionSummary').textContent=msgLabel(m);const buttons=$('actionButtons');buttons.replaceChildren();
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
  action('回覆',()=>{editId=null;replyTo=m.id;replyTarget=m;refreshReplyPreview();$('cancelReply').hidden=false;focusCompose()});
- if(m.out&&m.text)action('編輯',()=>{replyTo=null;replyTarget=null;editId=m.id;$('messageText').value=m.text;refreshReplyPreview();$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
+ if(m.out&&m.text&&!m.rich)action('編輯',()=>{replyTo=null;replyTarget=null;editId=m.id;$('messageText').value=m.text;refreshReplyPreview();$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
  if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
  if(canForwardMessage(m,currentChat())&&adapter.forwardMessage)action('轉傳',()=>showForwardPicker(id,m));
  if(!m.restricted&&m.text)action('複製文字',async()=>{await navigator.clipboard.writeText(m.text);say('已複製')});
@@ -1009,7 +1028,43 @@ function showActions(opener){
 }
 $('actionsDialog').addEventListener('close',()=>{if(document.activeElement===document.body){if(actionOpener?.isConnected)actionOpener.focus();else if(conversationVisible()&&selectedMessage)chooseMsg(selectedMessage,true);}});
 $('closeActions').addEventListener('click',closeActions);
-$('chatList').addEventListener('keydown',e=>movement($('chatList'),e,chooseChat,(e,b)=>{if(e.key==='ArrowRight'){e.preventDefault();openChat(b.dataset.id)}else if((e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showChatMenu(b.dataset.id,b,{fromList:true})}}));
+// Handle browser/AT-delivered Shift+F10 in capture phase before focus moves.
+let contextKey=null,contextSuppressUntil=0;
+function ownedContextTarget(target){
+ if(!target?.closest||target.closest('input,textarea,select,[contenteditable=true]'))return null;
+ const chat=target.closest('#chatList button[data-id]');
+ if(chat)return {chat};
+ const row=target.closest('#history > li'),message=row?.querySelector('.message-focus[data-id]');
+ if(message)return {message,opener:target===message||target.matches('button,a[href],summary')?target:message};
+ return null;
+}
+function openOwnedContext(target){
+ if(target.chat){chooseChat(target.chat.dataset.id);showChatMenu(target.chat.dataset.id,target.chat,{fromList:true});}
+ else{chooseMsg(target.message.dataset.id);showActions(target.opener);}
+}
+function interceptContext(e){e.preventDefault();e.stopImmediatePropagation();}
+document.addEventListener('keydown',e=>{
+ if(!contextMenuShortcut(e))return;
+ const now=Date.now(),active=document.querySelector('dialog[open]');
+ if(active){if(now<contextSuppressUntil&&['actionsDialog','chatMenuDialog'].includes(active.id))interceptContext(e);return;}
+ const target=adapter&&ownedContextTarget(e.target);if(!target)return;
+ interceptContext(e);contextKey=e.key;contextSuppressUntil=now+1000;
+ if(!e.repeat&&!busy&&!loadingOlder)openOwnedContext(target);
+},{capture:true});
+document.addEventListener('keyup',e=>{
+ if(e.key!==contextKey)return;
+ if(Date.now()<contextSuppressUntil){interceptContext(e);contextSuppressUntil=Date.now()+650;}
+ contextKey=null;
+},{capture:true});
+document.addEventListener('contextmenu',e=>{
+ const active=document.querySelector('dialog[open]'),target=adapter&&ownedContextTarget(e.target);
+ const ownedMenu=active&&['actionsDialog','chatMenuDialog'].includes(active.id);
+ if(Date.now()<contextSuppressUntil&&(target||ownedMenu)){interceptContext(e);return;}
+ // Some assistive technology dispatches only a keyboard contextmenu event.
+ // Preserve deliberate pointer browser menus on independent links and inputs.
+ if(!active&&target&&keyboardContextMenuEvent(e)){interceptContext(e);if(!busy&&!loadingOlder)openOwnedContext(target);}
+},{capture:true});
+$('chatList').addEventListener('keydown',e=>movement($('chatList'),e,chooseChat,(e,b)=>{if(e.key==='ArrowRight'){e.preventDefault();openChat(b.dataset.id)}}));
 $('history').addEventListener('keydown',e=>{
  if(e.target===unreadDivider?.firstElementChild&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){
   const b=unreadBoundary(history,entryUnreadSnapshot);if(!b)return;
@@ -1027,16 +1082,15 @@ $('history').addEventListener('keydown',e=>{
   const m=history.find(m=>String(m.id)===heading.dataset.id);if(adapter?.deleteOptions?.(current,m)?.length){e.preventDefault();chooseMsg(m.id);openDelete(m,e.target);}return;
  }
  if(e.target===heading){
-  movement($('history'),e,chooseMsg,(e,b)=>{if(e.key==='Enter'||(mobile()&&e.key===' ')||(e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}});
- }else if(e.target.matches('button,a[href]')){
+  movement($('history'),e,chooseMsg,(e,b)=>{if(e.key==='Enter'||(mobile()&&e.key===' ')){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}});
+ }else if(e.target.matches('button,a[href],summary.message-rich-toggle')){
   if(!mobile()&&['ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)){
    e.preventDefault();chooseMsg(heading.dataset.id,true);
    const index=history.findIndex(m=>String(m.id)===heading.dataset.id);
    if(index===0&&e.key==='ArrowUp'){older(true);return}
    const next=nextIndex(e.key,index,history.length);if(next!==null&&next>=0)chooseMsg(history[next].id,true);return;
   }
-  if(e.target.classList.contains('message-options')&&((e.shiftKey&&e.key==='F10')||e.key==='ContextMenu')){e.preventDefault();showActions(e.target)}
-  else if(e.key==='Escape'){e.preventDefault();chooseMsg(heading.dataset.id,true)}
+  if(e.key==='Escape'){e.preventDefault();chooseMsg(heading.dataset.id,true)}
  }
 });
 const chatExportUI=createChatExportUI({$,t,getLocale,getAdapter:()=>adapter,getCurrent:()=>current,isBusy:()=>busy||settingsTransferBusy,setBusy:value=>{busy=value;updateSendAvailability();},confirm:confirmAction,onError:error,onSaved:async a=>{if(a===adapter){await refreshChats();if(currentChat()?.isSelf)await refreshHistory();}}});

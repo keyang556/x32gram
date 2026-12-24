@@ -1,3 +1,4 @@
+import {normalizeRichMessage,richMessageText} from './rich-message.mjs';
 import {pinPermission,pinScopes,pinRequestOptions,pinnedPage,validPinId} from './message-pin.mjs';
 import {searchTelegramChat} from './chat-search.mjs';
 import {deletionScopes,verifiedDelete,validDeletedIds} from './message-delete.mjs';
@@ -31,7 +32,9 @@ function normalize(m,dialog) {
   const forward=m.fwdFrom?.fromName||m.forward?.sender?.title||m.forward?.sender?.firstName||null;
   let replyOutsideChat=false;try{if(m.replyTo?.replyToPeerId)replyOutsideChat=String(utils.getPeerId(m.replyTo.replyToPeerId))!==String(dialog?.id);}catch{replyOutsideChat=true;}
   const watermark=dialog?.dialog?.readOutboxMaxId;const read=dialog?.isUser&&!dialog?.entity?.self&&!dialog?.entity?.bot&&typeof watermark==='number'&&m.id<=watermark?true:undefined;
-  return {id:m.id,pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:messageLinks(m.message,m.entities),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
+  const rich=normalizeRichMessage(m.richMessage);
+  const text=rich?richMessageText(rich):m.message|| (m.action?'服務訊息：'+m.action.className:'');
+  return {rich,id:m.id,pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;

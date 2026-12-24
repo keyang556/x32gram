@@ -126,3 +126,11 @@ Compared the author's UnigramPlus fork 6.1.8 commit 890c4497f63f32cf9bf59a6ef51f
 Native H3 message sections/unread divider, native H4 desktop message headings, mobile message buttons retained. The divider is programmatically focusable but not another permanent Tab stop; Down moves to first loaded unread, Up to previous message or bounded older history. Pre-read snapshot and explicit partial-backlog label avoid pretending the first loaded message is always the first unread. Entry focus is a native labelled select with settings persistence, a strict v3 portable schema and backward-compatible import.
 
 127 Node tests passed; Chromium and Linux headless WebKit desktop/mobile demo verified default unread marker #35, arrow navigation, H3/H4 versus mobile button semantics, all three entry preferences, single-unread chat, focus and axe tagged checks zero violations. Physical NVDA/TalkBack and live Telegram account remain unverified.
+
+## Alpha 19 review (2026-12-24)
+
+RichMessage renderer uses native authored H1–H6 and noninteractive article blocks; desktop details open, mobile details closed until explicitly expanded. Preview remains a single focus target, independent disclosure and link controls are separate. Text is escaped through DOM text nodes; no remote media, raw HTML, scripts, iframes, sender IDs or arbitrary attributes. Rich editing is withheld rather than silently replacing content with a plain-text preview. Partial/unsupported content is explicit.
+
+Shift+F10/Menu key capture cancels the default only on owned chat/message rows; follow-up contextmenu is suppressed during the focus transition. A keyboard-origin contextmenu alone also opens the app menu; typing fields retain browser behavior. Compared current Web K's attachContextMenuListener.ts and Google Chat's documented menu command.
+
+131 Node tests passed; Chromium and Linux headless WebKit at both desktop/mobile dimensions verified real native H1–H6, rich list/quote, literal hostile markup, disclosure focus, no external request, and menu key/late contextmenu suppression plus input exemption. Axe tagged tests found zero violations in rich demo (32 desktop, 29 mobile passing rules). Live account, physical NVDA/TalkBack, browser chrome interception and all rich media types remain unverified.

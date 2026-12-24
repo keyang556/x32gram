@@ -1,3 +1,4 @@
+import {richMessageText} from './rich-message.mjs';
 import {t,getLocale} from './i18n.mjs';
 const separator=()=>getLocale().startsWith('zh')?'，':', ';
 const messageText=m=>m.serviceAction?t('服務訊息：{text}',{text:m.serviceAction}):m.text;
@@ -24,10 +25,11 @@ export function messageParts(message,chat,loaded=[],now=new Date()){
  if(m.replyTo)meta(m.replyOutsideChat?t('原始訊息位於其他聊天室'):q?t('回覆 {sender}',{sender:senderName(q)}):t('回覆先前訊息'));
  if(m.forwardedFrom)meta(t('轉傳自 {sender}',{sender:m.forwardedFrom}));
  if(m.file)body([t(m.file.kind),m.file.name,bytes(m.file.size)].filter(Boolean).join(separator()));
- if(m.text||m.serviceAction)body(messageText(m));
- if(!m.text&&!m.file)body(t('訊息內容'));
+ if(m.rich){const preview=richMessageText(m.rich,t).replace(/\s+/g,' ').slice(0,240);body(t('豐富訊息'));if(preview)body(preview+(richMessageText(m.rich,t).length>240?'…':''));}
+ else if(m.text||m.serviceAction)body(messageText(m));
+ if(!m.rich&&!m.text&&!m.file)body(t('訊息內容'));
  if(m.replyTo){
-  const original=q?[q.file?[t(q.file.kind),q.file.name,bytes(q.file.size)].filter(Boolean).join(separator()):'',messageText(q)].filter(Boolean).join(separator()):'';
+  const original=q?[q.file?[t(q.file.kind),q.file.name,bytes(q.file.size)].filter(Boolean).join(separator()):'',q.rich?richMessageText(q.rich,t).replace(/\s+/g,' ').slice(0,240)+(richMessageText(q.rich,t).length>240?'…':''):messageText(q)].filter(Boolean).join(separator()):'';
   meta(t('原始訊息：{text}',{text:original||t(q?'無文字內容':'尚未載入')}));
  }
  if(m.pinned)meta(t('已置頂訊息'));
