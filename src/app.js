@@ -1,3 +1,4 @@
+import {encodeSettings,decodeSettings,SETTINGS_FILENAME,SETTINGS_MAX_BYTES} from './settings-sync.mjs';
 import {startupUpdateURL} from './startup-update.mjs';
 import {createSettingsUI} from './settings.mjs';
 import {canSubmitMessage} from './composer.mjs';
@@ -175,9 +176,54 @@ const button=(text,click)=>{const b=document.createElement('button');b.type='but
 const findMsg=()=>history.find(m=>String(m.id)===selectedMessage);
 const currentChat=()=>dialogs.find(d=>d.id===current)||(currentDetails?.id===current?currentDetails:null);
 const settingsUi=createSettingsUI({$,onNavigate:()=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();}});
+for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
+let settingsTransferBusy=false;
+function renderBackupButtons(){
+ for(const id of ['exportSettings','importSettings'])$(id).disabled=settingsTransferBusy;
+ for(const id of ['backupSettings','restoreSettings'])$(id).disabled=settingsTransferBusy||!adapter?.backupSettings;
+}
+const backupStatus=(key,vars)=>{$('settingsBackupStatus').textContent=t(key,vars)};
+function portableSettings(){return {language:languagePreference,layout:layoutPreference,sounds:{scheme:soundSettings.scheme,volume:soundSettings.volume}}}
+function applyPortable(settings){
+ // Change actual controls, preserving the session and permission selections.
+ language.value=settings.language;language.dispatchEvent(new Event('change'));
+ layoutControl.value=settings.layout;layoutControl.dispatchEvent(new Event('change'));
+ soundSettings=normalizeSoundSettings(settings.sounds);updateSounds();writePreference('sounds',JSON.stringify(soundSettings));
+}
+async function confirmRestore(settings){
+ if(!await confirmAction('還原設定？','將取代此瀏覽器的語言、版面與音效設定，不會影響登入或裝置權限。','還原設定'))return false;
+ applyPortable(settings);return true;
+}
+async function settingsTransfer(action){
+ if(settingsTransferBusy)return;
+ const opener=document.activeElement;settingsTransferBusy=true;renderBackupButtons();
+ try{await action()}catch{backupStatus('設定備份操作失敗。請確認檔案格式或連線後再試。')}
+ finally{settingsTransferBusy=false;renderBackupButtons();if($('settingsDialog').open&&opener?.isConnected&&opener.getClientRects().length)opener.focus()}
+}
+$('exportSettings').addEventListener('click',()=>settingsTransfer(async()=>{
+ const blob=new Blob([encodeSettings(portableSettings())],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=SETTINGS_FILENAME;a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);backupStatus('已匯出設定檔。');
+}));
+$('importSettings').addEventListener('click',()=>$('importSettingsFile').click());
+$('importSettingsFile').addEventListener('change',()=>{const field=$('importSettingsFile'),file=field.files?.[0];field.value='';if(!file)return;
+ settingsTransfer(async()=>{if(file.size>SETTINGS_MAX_BYTES)throw Error('SETTINGS_BACKUP_INVALID');const settings=decodeSettings(await file.arrayBuffer());if(await confirmRestore(settings))backupStatus('已還原設定。')});
+});
+$('backupSettings').addEventListener('click',()=>settingsTransfer(async()=>{
+ const a=adapter;if(!a?.backupSettings)return;
+ if(!await confirmAction('備份設定？','會將一般設定檔傳送到您自己的我的收藏，不包含登入資料。','備份設定'))return;
+ if(a!==adapter)return;
+ await a.backupSettings(encodeSettings(portableSettings()),t('這是 x32gram 的設定備份，只包含一般設定，不包含登入資料。'));
+ backupStatus(a.demo?'已建立示範備份（僅本頁）。':'已備份設定到我的收藏。');
+}));
+$('restoreSettings').addEventListener('click',()=>settingsTransfer(async()=>{
+ const a=adapter;if(!a?.restoreSettingsBackup)return;backupStatus('正在尋找設定備份…');
+ const result=await a.restoreSettingsBackup();if(a!==adapter)return;
+ if(!result){backupStatus('找不到 x32gram 設定備份。');return}
+ if(await confirmRestore(result.settings)&&a===adapter)backupStatus('已還原設定。');
+}));
 function renderSettingsAccount(){
  $('settingsAccountName').textContent=adapter?$('account').textContent:t('尚未登入');
- $('logout').hidden=!adapter;
+ $('logout').hidden=!adapter;renderBackupButtons();
  $('settingsPrivacyGuest').hidden=!!adapter&&!adapter.demo;
 }
 function renderSettingsFolders(){

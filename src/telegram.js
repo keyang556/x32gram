@@ -1,3 +1,4 @@
+import {createSettingsSync,SETTINGS_FILENAME} from './settings-sync.mjs';
 import {createCallController} from './calls/controller.mjs';
 import {authorizeSession} from './remember-session.mjs';
 import {normalizeFolders,canForwardMessage,missingFolderPeerIds,scanDialogBatches} from './chat-folders.mjs';
@@ -45,7 +46,14 @@ async function connectedAdapter(client,me){
    getDialog:id=>{const d=map.get(id),u=d?.entity;if(!d||!d.isUser||!u||u.bot||u.self||u.deleted||!u.id)return undefined;
     try{return {userId:String(u.id),inputUser:utils.getInputUser(d.inputEntity),name:d.name||name(u),allowed:String(u.id)!==String(me.id)}}catch{return undefined}},
    getIncomingName:id=>{const d=map.get(id);return d?.name||d?.entity&&name(d.entity)||''}});
-  return {demo:false,account:name(me),uploadLimit,calls,
+  const settingsSync=createSettingsSync({selfId,
+   upload:(bytes,caption)=>client.sendFile(new Api.InputPeerSelf(),{
+    file:new File([bytes],SETTINGS_FILENAME,{type:'application/json'}),caption,forceDocument:true,mimeType:'application/json',
+    formattingEntities:[],attributes:[new Api.DocumentAttributeFilename({fileName:SETTINGS_FILENAME})]}),
+   search:({marker,limit})=>client.getMessages(new Api.InputPeerSelf(),{search:marker,filter:new Api.InputMessagesFilterDocument(),limit}),
+   download:message=>client.downloadMedia(message)
+  });
+  return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
    sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},
    langpack:async(langCode,keys)=>{
     if(!Array.isArray(keys)||!keys.length)return [];
