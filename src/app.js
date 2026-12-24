@@ -153,8 +153,6 @@ function updatePane(){
  $('chatsPane').hidden=mobile()&&mobileView==='conversation';
  $('conversation').hidden=mobile()&&mobileView==='chats';
  $('backChats').hidden=!current;
- $('messageHint').hidden=mobile();$('mobileMessageHint').hidden=!mobile();
- $('history').setAttribute('aria-describedby',mobile()?'mobileMessageHint deleteHint':'messageHint deleteHint');
  for(const id of ['prev','next','actions','selectionStatus'])$(id).hidden=mobile();
 }
 function setPane(view){if(view==='chats'&&mobile()&&voiceCaptureActive()&&!voiceSending)cancelVoiceCapture();mobileView=view;updatePane();}
@@ -346,7 +344,7 @@ function renderChats(){
  
  const type=t(d.type==='group'?'群組':d.type==='channel'?'頻道':'個人聊天');
  const label=[dialogName(d),type,...dialogBadges(d,t),current===d.id?t('目前開啟的聊天'):''].filter(Boolean).join(chatSeparator());if(b.textContent!==label)b.textContent=label; b.removeAttribute('aria-label');
- b.setAttribute('aria-controls','conversation');b.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End ArrowRight Enter Shift+F10');
+ b.setAttribute('aria-controls','conversation');
  if(li!==cursor)list.insertBefore(li,cursor);cursor=li.nextElementSibling;}
  for(const li of oldRows.values())li.remove();
  setRoving(list,selectedChat,!!oldFocus&&document.activeElement?.dataset.id!==selectedChat);
@@ -366,7 +364,6 @@ function renderHistory({focus=false}={}){
   if(row.dataset.mode!==layoutMode){
    row.dataset.mode=layoutMode;row.replaceChildren();
    const primary=document.createElement(mobile()?'button':'h3');primary.className='message-focus';primary.dataset.id=id;primary.tabIndex=0;
-   primary.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight');
    const open=()=>{if(!primary.isConnected)return;primary.focus({preventScroll:true});chooseMsg(id);showActions(primary);};
    if(mobile()){
     primary.type='button';primary.setAttribute('aria-haspopup','dialog');
@@ -392,7 +389,6 @@ function renderHistory({focus=false}={}){
    }
   }
   const primary=row.querySelector('.message-focus'),options=row.querySelector('.message-options');
-  primary.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight'+(adapter?.deleteOptions?.(current,m)?.length?' Delete':''));
   if(primary.textContent!==label)primary.textContent=label;
   if(options){options.textContent=t('訊息選項');options.setAttribute('aria-label',t('訊息選項，第 {index} 則',{index:index+1}));}
   // Media and quote controls are sibling native controls, never nested in

@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 15</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 16</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
@@ -37,40 +37,40 @@
 <section id="app" hidden aria-label="聊天">
 <div id="sessionBar"><span id="account"></span></div>
 <button id="focusCall" type="button" hidden>前往通話控制項</button>
-<section id="callPanel" aria-labelledby="callTitle" hidden><h2 id="callTitle">語音通話</h2><p id="callDemoLabel" hidden>離線通話示範：不啟用麥克風，也不與 Telegram 通訊。</p><p id="callStatus" tabindex="-1" role="status"></p><p>Alt+Y 接聽，Alt+N 拒接或掛斷，Alt+A 切換麥克風靜音。瀏覽器可能攔截這些快捷鍵，仍可使用按鈕。</p><div class="bar"><button type="button" id="callAccept" aria-keyshortcuts="Alt+Y" hidden>接聽</button><button type="button" id="callDecline" aria-keyshortcuts="Alt+N" hidden>拒接</button><button type="button" id="callMute" aria-keyshortcuts="Alt+A" aria-pressed="false" hidden>麥克風靜音</button><button type="button" id="callHangup" aria-keyshortcuts="Alt+N" hidden>掛斷</button><button type="button" id="callPlayAudio" hidden>播放遠端音訊</button><button type="button" id="callRetrySound" hidden>播放通話提示音</button><button type="button" id="callDismiss" hidden>關閉通話面板</button></div><p id="callSoundStatus" role="status"></p><section id="callFingerprint" aria-labelledby="callFingerprintTitle" hidden><h3 id="callFingerprintTitle">通話驗證表情</h3><p>請和對方依序比較這四個表情符號。如不一致，請掛斷通話。</p><ol id="callEmojis" role="list"></ol></section><audio id="callAudio" autoplay playsinline hidden></audio></section>
+<section id="callPanel" aria-labelledby="callTitle" hidden><h2 id="callTitle">語音通話</h2><p id="callDemoLabel" hidden>離線通話示範：不啟用麥克風，也不與 Telegram 通訊。</p><p id="callStatus" tabindex="-1" role="status"></p><div class="bar"><button type="button" id="callAccept" hidden>接聽</button><button type="button" id="callDecline" hidden>拒接</button><button type="button" id="callMute" aria-pressed="false" hidden>麥克風靜音</button><button type="button" id="callHangup" hidden>掛斷</button><button type="button" id="callPlayAudio" hidden>播放遠端音訊</button><button type="button" id="callRetrySound" hidden>播放通話提示音</button><button type="button" id="callDismiss" hidden>關閉通話面板</button></div><p id="callSoundStatus" role="status"></p><section id="callFingerprint" aria-labelledby="callFingerprintTitle" hidden><h3 id="callFingerprintTitle">通話驗證表情</h3><p>請和對方依序比較這四個表情符號。如不一致，請掛斷通話。</p><ol id="callEmojis" role="list"></ol></section><audio id="callAudio" autoplay playsinline hidden></audio></section>
 <div class="layout">
 <nav aria-labelledby="chatsTitle" id="chatsPane">
 <h2 id="chatsTitle">聊天列表</h2>
-<div class="bar"><button type="button" id="savedMessages" aria-keyshortcuts="Control+0 Meta+0">我的收藏</button><button type="button" id="archiveChats" aria-pressed="false" aria-keyshortcuts="Control+9 Meta+9">封存的聊天室</button><button type="button" id="refreshChats">重新整理聊天室清單</button></div>
+<div class="bar"><button type="button" id="savedMessages">我的收藏</button><button type="button" id="archiveChats" aria-pressed="false">封存的聊天室</button><button type="button" id="refreshChats">重新整理聊天室清單</button></div>
 <label for="chatFolders">聊天室資料夾</label><select id="chatFolders" aria-controls="chatList"><option value="0">全部聊天室</option><option value="1">封存的聊天室</option></select><p id="folderHint" role="status" hidden></p>
-<label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList" aria-keyshortcuts="Control+F Meta+F">
-<p id="chatCount"></p><p id="chatHint">上下鍵選擇聊天，Enter 開啟。向右鍵開啟並移至訊息。</p>
-<ul id="chatList" role="list" class="items" aria-label="已載入聊天" aria-describedby="chatHint"></ul>
+<label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList">
+<p id="chatCount"></p>
+<ul id="chatList" role="list" class="items" aria-label="已載入聊天"></ul>
 <button id="moreChats" type="button">載入更多聊天</button>
 </nav>
 <section id="conversation" aria-labelledby="conversationTitle">
 <button id="backChats" type="button" hidden>回到聊天列表</button>
 <h2 id="conversationTitle" tabindex="-1">請選擇聊天</h2>
 <div id="conversationControls" hidden>
-<div class="bar"><button id="voiceCall" type="button" hidden>語音通話</button><button id="chatMenuBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+\ Meta+\">聊天室選單</button><button id="chatSearchBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+F Meta+Shift+F">搜尋聊天訊息</button><button id="toLast" type="button">前往最新訊息</button><button id="toCompose" type="button">前往輸入框</button><button id="refresh" type="button">重新整理</button></div>
-<p id="mobileMessageHint" hidden>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</p>
-<p id="messageHint">桌面版每則訊息仍為三級標題。Tab 只移至目前選取的訊息及其獨立控制項，下載、連結及前往原始訊息等控制項排在訊息選項之前。聚焦後使用上下鍵逐則瀏覽，Home／End 移至首尾，PageUp／PageDown 跳十則；在最舊訊息按上鍵載入更早的訊息。Enter 或 Shift+F10 開啟訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式。</p>
-<p id="deleteHint">聚焦訊息時按 Delete 鍵可開啟刪除確認。</p>
+<div class="bar"><button id="voiceCall" type="button" hidden>語音通話</button><button id="chatMenuBtn" type="button" aria-haspopup="dialog">聊天室選單</button><button id="chatSearchBtn" type="button" aria-haspopup="dialog">搜尋聊天訊息</button><button id="toLast" type="button">前往最新訊息</button><button id="toCompose" type="button">前往輸入框</button><button id="refresh" type="button">重新整理</button></div>
+
+
+
 <div class="bar"><button id="older" type="button">載入較舊訊息</button><button id="prev" type="button">上一則訊息</button><button id="next" type="button">下一則訊息</button><button id="actions" type="button">目前訊息操作</button></div>
 <p id="selectionStatus"></p><p id="historyWindowNotice" role="status" hidden>目前顯示選取的訊息及較舊訊息；按前往最新訊息返回最新清單。</p><p id="typingStatus" aria-live="off" hidden></p>
-<ol id="history" role="list" class="items messages" aria-label="聊天訊息（從舊到新）" aria-describedby="messageHint deleteHint"></ol>
+<ol id="history" role="list" class="items messages" aria-label="聊天訊息（從舊到新）"></ol>
 <section id="voicePlaybackPanel" aria-labelledby="voicePlaybackTitle" hidden><h3 id="voicePlaybackTitle">語音訊息播放器</h3><p id="voicePlaybackStatus" role="status"></p><audio id="voicePlayback" controls preload="metadata" aria-label="語音訊息播放器"></audio><button type="button" id="closeVoicePlayback">關閉語音訊息播放器</button></section>
 <section id="sponsors" aria-label="贊助訊息" hidden></section>
 <form id="composer"><p id="replyInfo" hidden></p><button id="cancelReply" type="button" hidden>取消回覆或編輯</button>
-<label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="composeHint replyInfo messageTextError"></textarea>
-<p id="composeHint">Ctrl+Enter 傳送，Enter 換行。編輯框按 Escape 回到最近瀏覽訊息，不會傳送。</p>
+<label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="replyInfo messageTextError"></textarea>
+
 <p id="messageTextError" class="fieldError"></p><label for="attachment">選擇附件（選填）</label><input id="attachment" type="file" aria-describedby="uploadLimit attachmentError"><button type="button" id="removeAttachment" hidden>移除選取的附件</button><p id="uploadLimit"></p><p id="attachmentError" class="fieldError"></p>
 <div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText" aria-hidden="true"></span> <button type="button" id="cancelTransfer">取消傳輸</button></div>
 <button id="send" type="submit" disabled>傳送</button><section id="voiceRecorderSection" aria-labelledby="voiceRecorderTitle">
 <h3 id="voiceRecorderTitle">語音訊息錄音</h3>
 <p id="voiceRecorderHint">可以錄音後試聽，確認傳送才會上傳。每則最長 10 分鐘。離線示範只在此分頁暫存，不會上傳。</p>
-<p id="voiceShortcutHint">Ctrl+R 可在聊天室開始或停止錄音；若瀏覽器保留了此快捷鍵，請使用錄音按鈕。</p>
-<div class="bar"><button id="recordVoice" type="button" aria-describedby="voiceRecorderHint voiceShortcutHint" aria-keyshortcuts="Control+R">錄製語音訊息</button><button id="stopVoice" type="button" hidden aria-keyshortcuts="Control+R">停止錄音</button><button id="cancelVoice" type="button" hidden>取消語音錄音</button><button id="sendVoice" type="button" hidden>傳送語音訊息</button></div>
+
+<div class="bar"><button id="recordVoice" type="button" aria-describedby="voiceRecorderHint">錄製語音訊息</button><button id="stopVoice" type="button" hidden>停止錄音</button><button id="cancelVoice" type="button" hidden>取消語音錄音</button><button id="sendVoice" type="button" hidden>傳送語音訊息</button></div>
 <p id="voiceStatus" role="status"></p><p id="voiceElapsed" aria-live="off" hidden></p>
 <audio id="voicePreview" controls preload="metadata" aria-label="試聽已錄製的語音訊息" hidden></audio>
 </section></form>
@@ -136,7 +136,7 @@
 <dialog id="linkReviewDialog" role="alertdialog" aria-labelledby="linkReviewTitle" aria-describedby="linkReviewHint linkReviewHost linkReviewUrl linkReviewWarnings"><h2 id="linkReviewTitle">開啟外部連結？</h2><p id="linkReviewHint">請確認實際目的地。x32gram 未查詢網站信譽或檢查重新導向，無法確認此網站安全。</p><dl><dt>連結文字</dt><dd><bdi id="linkReviewLabel"></bdi></dd><dt>實際網域</dt><dd><bdi id="linkReviewHost" dir="ltr"></bdi></dd><dt>實際網址</dt><dd><bdi id="linkReviewUrl" dir="ltr"></bdi></dd></dl><ul id="linkReviewWarnings" class="linkReviewWarnings" hidden></ul><div class="bar"><button id="cancelLinkReview" type="button" autofocus>取消</button><a id="openReviewedLink" class="confirmLink" target="_blank" rel="noopener noreferrer">仍要開啟（新分頁）</a></div></dialog>
 <dialog id="deleteDialog" role="alertdialog" aria-labelledby="deleteTitle" aria-describedby="deleteDescription deleteSummary"><h2 id="deleteTitle">刪除訊息</h2><p id="deleteDescription">刪除無法復原。請確認刪除範圍；為所有人刪除會影響其他聊天成員。</p><p id="deleteSummary"></p><p id="deleteStatus" role="status" tabindex="-1"></p><div class="dialogButtons"><button id="cancelDelete" type="button" autofocus>取消</button><button id="deleteLocal" type="button">只為我刪除</button><button id="deleteEveryone" type="button">為所有人刪除</button></div></dialog>
 <dialog id="confirmDialog" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmDescription"><h2 id="confirmTitle">確認操作</h2><p id="confirmDescription"></p><div class="bar"><button id="cancelConfirm" type="button" autofocus>取消</button><button id="acceptConfirm" type="button">確認</button></div></dialog>
-<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>桌面訊息清單：方向鍵逐則瀏覽，Tab 僅瀏覽選取訊息的獨立控制項與訊息選項，最後離開清單。NVDA 瀏覽模式可用 H／3，焦點模式可用方向鍵。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</li><li>Ctrl+0／Command+0：開啟我的收藏；Ctrl+9／Command+9：切換封存的聊天室；Ctrl+F／Command+F：篩選聊天室清單；Alt+↑／↓：上一個或下一個聊天室；Ctrl+Alt+Home／End：第一個或最後一個聊天室；Ctrl+反斜線：聊天室選單；Ctrl+Shift+上下鍵：切換資料夾。瀏覽器或輔助技術可能攔截部分快捷鍵，可改用畫面上的按鈕。</li><li>Ctrl+Shift+F／Command+Shift+F：搜尋目前聊天室訊息。</li><li>聚焦訊息時按 Delete 鍵可開啟刪除確認。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>桌面訊息清單：方向鍵逐則瀏覽，Tab 僅瀏覽選取訊息的獨立控制項與訊息選項，最後離開清單。NVDA 瀏覽模式可用 H／3，焦點模式可用方向鍵。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</li><li>Ctrl+0／Command+0：開啟我的收藏；Ctrl+9／Command+9：切換封存的聊天室；Ctrl+F／Command+F：篩選聊天室清單；Alt+↑／↓：上一個或下一個聊天室；Ctrl+Alt+Home／End：第一個或最後一個聊天室；Ctrl+反斜線：聊天室選單；Ctrl+Shift+上下鍵：切換資料夾。瀏覽器或輔助技術可能攔截部分快捷鍵，可改用畫面上的按鈕。</li><li>Ctrl+Shift+F／Command+Shift+F：搜尋目前聊天室訊息。</li><li>聚焦訊息時按 Delete 鍵可開啟刪除確認。</li><li>桌面版每則訊息仍為三級標題。Tab 只移至目前選取的訊息及其獨立控制項，下載、連結及前往原始訊息等控制項排在訊息選項之前。聚焦後使用上下鍵逐則瀏覽，Home／End 移至首尾，PageUp／PageDown 跳十則；在最舊訊息按上鍵載入更早的訊息。Enter 或 Shift+F10 開啟訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式。</li><li>Ctrl+Enter 傳送，Enter 換行。編輯框按 Escape 回到最近瀏覽訊息，不會傳送。</li><li>Ctrl+R 可在聊天室開始或停止錄音；若瀏覽器保留了此快捷鍵，請使用錄音按鈕。</li><li>Alt+Y 接聽，Alt+N 拒接或掛斷，Alt+A 切換麥克風靜音。瀏覽器可能攔截這些快捷鍵，仍可使用按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
 <footer><p><button id="privacyFooter" type="button">隱私與本機儲存說明</button></p><p><a href="https://github.com/keyang556/x32gram" target="_blank" rel="noopener noreferrer">GitHub 原始碼（新分頁）</a> · 實驗版 · 支援本機測試與靜態主機部署。尚未完成所有 Telegram 功能。</p></footer>
 <script src="./deployment-config.js" defer></script>
 <script src="./app.js" defer></script>
