@@ -43,3 +43,7 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #voicePlayback{width:100%;max-width:28rem}#voicePlaybackPanel{border-top:1px solid var(--border);padding:.5rem 0;margin:.5rem 0}
 
 .soundChoice{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(10rem,1fr) auto;gap:.5rem;align-items:center;margin:.5rem 0}.soundChoice label{margin:0}.soundChoice select,.soundChoice button{width:100%;min-width:0;margin:0}@media(max-width:650px){.soundChoice{grid-template-columns:1fr 1fr}.soundChoice label{grid-column:1/-1}}
+
+#linkReviewDialog dd{margin:.2rem 0 .8rem;overflow-wrap:anywhere;white-space:pre-wrap}#linkReviewDialog dt{font-weight:600}.linkReviewWarnings{color:var(--err);font-weight:600}.confirmLink{display:inline-flex;align-items:center;padding:.55rem .7rem;border:1px solid var(--border);border-radius:.4rem;min-height:2.75rem;overflow-wrap:anywhere}
+
+.export-options{min-width:0;border:0;padding:0}.export-options fieldset{min-width:0;border:1px solid var(--border);border-radius:.4rem;padding:.5rem .75rem}.export-options label:has(input[type=checkbox]){display:flex;gap:.55rem;align-items:center;min-height:2.75rem}.export-options input[type=checkbox]{width:1.2rem;height:1.2rem;flex:none;margin:0}#chatExportProgress{max-width:100%}#chatExportClose{margin-top:.75rem}

@@ -1,3 +1,7 @@
+import {describeExportChat,exportTelegramChat} from './telegram-export.mjs';
+import {EXPORT_LIMITS} from './chat-export.mjs';
+import {FOREVER_MUTE_UNTIL,boundedReplyContext} from './chat-actions.mjs';
+import {typingUpdate} from './typing-sound.mjs';
 import {createSettingsSync,SETTINGS_FILENAME} from './settings-sync.mjs';
 import {createCallController} from './calls/controller.mjs';
 import {authorizeSession} from './remember-session.mjs';
@@ -22,8 +26,9 @@ function normalize(m,dialog) {
   else if(photo?.id) file={name:'photo.jpg',size:0,kind:'相片'};
   const restricted=Boolean(m.noforwards||dialog?.entity?.noforwards||m.ttlPeriod||m.media?.ttlSeconds);
   const forward=m.fwdFrom?.fromName||m.forward?.sender?.title||m.forward?.sender?.firstName||null;
+  let replyOutsideChat=false;try{if(m.replyTo?.replyToPeerId)replyOutsideChat=String(utils.getPeerId(m.replyTo.replyToPeerId))!==String(dialog?.id);}catch{replyOutsideChat=true;}
   const watermark=dialog?.dialog?.readOutboxMaxId;const read=dialog?.isUser&&!dialog?.entity?.self&&!dialog?.entity?.bot&&typeof watermark==='number'&&m.id<=watermark?true:undefined;
-  return {id:m.id,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:messageLinks(m.message,m.entities),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,edited:!!m.editDate,file,restricted,raw:m};
+  return {id:m.id,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:messageLinks(m.message,m.entities),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;
@@ -65,9 +70,39 @@ async function connectedAdapter(client,me){
     }
     return [];
    },
+   exportChatInfo:id=>describeExportChat(map.get(id),me.id),
+   exportChat:(id,options,signal,onProgress,labels)=>exportTelegramChat({client,me,dialog:map.get(id),options,signal,onProgress,labels}),
+   saveChatExport:async(artifact,caption,signal,onProgress=()=>{})=>{
+    abortIfRequested(signal);
+    if(!(artifact?.blob instanceof Blob)||artifact.blob.size<=0||artifact.blob.size>Math.min(uploadLimit,EXPORT_LIMITS.archiveBytes)||
+       !/^x32gram-chat-export-\d{4}-\d{2}-\d{2}(?:-partial)?\.(?:json|html|zip)$/.test(artifact.filename))throw Error('CHAT_EXPORT_INVALID');
+    const file=new File([artifact.blob],artifact.filename,{type:artifact.blob.type}),progress=value=>{progress.isCanceled=!!signal?.aborted;onProgress(value);};
+    const cancel=()=>{progress.isCanceled=true};signal?.addEventListener('abort',cancel,{once:true});
+    try{
+     const sent=await client.sendFile(new Api.InputPeerSelf(),{file,caption:String(caption||'x32gram chat export').slice(0,400),forceDocument:true,formattingEntities:[],progressCallback:progress,attributes:[new Api.DocumentAttributeFilename({fileName:artifact.filename})]});
+     if(!sent?.id)throw Error('CHAT_EXPORT_UPLOAD_UNCONFIRMED');
+     return {id:sent.id};
+    }finally{signal?.removeEventListener('abort',cancel);}
+   },
    savedDialog:async()=>{
     if(map.has(selfId))return formatDialog(map.get(selfId));
     return formatDialog({id:selfId,entity:me,inputEntity:new Api.InputPeerSelf(),name:name(me),isUser:true,unreadCount:0});
+   },
+   setMuted:async(id,muted)=>{
+    const d=map.get(id);if(!d)throw Error('找不到聊天');
+    const muteUntil=muted?FOREVER_MUTE_UNTIL:0;
+    const result=await client.invoke(new Api.account.UpdateNotifySettings({peer:new Api.InputNotifyPeer({peer:peer(id)}),settings:new Api.InputPeerNotifySettings({muteUntil})}));
+    if(!result)throw Error('MUTE_REJECTED');
+    if(d.dialog?.notifySettings)d.dialog.notifySettings.muteUntil=muteUntil;
+    return {muted};
+   },
+   setUnread:async(id,unread)=>{
+    const d=map.get(id);if(!d)throw Error('找不到聊天');
+    if(!unread&&await client.markAsRead(peer(id))===false)throw Error('READ_REJECTED');
+    const result=await client.invoke(new Api.messages.MarkDialogUnread({peer:d.inputDialog||new Api.InputDialogPeer({peer:peer(id)}),unread:unread||undefined}));
+    if(!result)throw Error('UNREAD_REJECTED');
+    if(d.dialog){d.dialog.unreadMark=unread;if(!unread){d.dialog.unreadCount=0;d.unreadCount=0;d.dialog.readInboxMaxId=Math.max(d.dialog.readInboxMaxId||0,d.dialog.topMessage||0);}}
+    return unread?{unreadMark:true}:{unreadMark:false,unread:0};
    },
    setPinned:async(id,pinned)=>{
     const d=map.get(id);if(!d)throw Error('找不到聊天');
@@ -117,6 +152,14 @@ async function connectedAdapter(client,me){
    }),
    dialogs:async(limit,folder=0)=>Array.from(await client.getDialogs({limit,folder,ignoreMigrated:true})).map(formatDialog),
    messages:async(id,before=0)=>Array.from(await client.getMessages(peer(id),{limit:30,...(before?{offsetId:before}:{})})).filter(m=>m?.id).map(m=>normalize(m,map.get(id))).sort((a,b)=>a.id-b.id),
+   replyContext:async(id,mid)=>{
+    if(!Number.isInteger(mid)||mid<1||mid>=2147483647)throw Error('MESSAGE_ID_INVALID');
+    const samePeer=m=>{try{return m?.className!=='MessageEmpty'&&m?.peerId&&String(utils.getPeerId(m.peerId))===String(id)}catch{return false}};
+    const d=map.get(id),target=Array.from(await client.getMessages(peer(id),{ids:[mid]})).find(m=>m?.id===mid&&samePeer(m));
+    if(!target)throw Error('MESSAGE_NOT_AVAILABLE');
+    const rows=Array.from(await client.getMessages(peer(id),{offsetId:mid+1,limit:30})).filter(m=>m?.id&&samePeer(m)).map(m=>normalize(m,d));
+    const window=boundedReplyContext(rows,mid);if(!window)throw Error('MESSAGE_NOT_AVAILABLE');return window;
+   },
    markRead:async(id,mid)=>client.markAsRead(peer(id),mid),
    send:async(id,text,file,replyTo,progress,signal)=>{
     if(!file)return normalize(await client.sendMessage(peer(id),{message:text,replyTo,formattingEntities:[]}),map.get(id));
@@ -165,10 +208,12 @@ async function connectedAdapter(client,me){
    sponsors:async(id)=>{const res=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id)}));return res.messages||[];},
    viewSponsor:async(ad)=>client.invoke(new Api.messages.ViewSponsoredMessage({randomId:ad.randomId})),
    clickSponsor:async(ad)=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId})),
-   subscribe:(onMessage,onDialogPatch)=>{const event=new NewMessage({});const fn=e=>{const id=stringId(e.chatId);if(map.has(id))onMessage(id,normalize(e.message,map.get(id)));};
+   subscribe:(onMessage,onDialogPatch,onTyping)=>{const event=new NewMessage({});const fn=e=>{const id=stringId(e.chatId);if(map.has(id))onMessage(id,normalize(e.message,map.get(id)));};
     // Pinned, muted and read states can change on another signed-in client.
-    const raw=new Raw({types:[Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings]});
+    const raw=new Raw({types:[Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping]});
     const onRaw=u=>{
+      const typing=typingUpdate(u,selfId);
+      if(typing){try{const peer=typing.type==='user'?new Api.PeerUser({userId:u.userId}):typing.type==='chat'?new Api.PeerChat({chatId:u.chatId}):new Api.PeerChannel({channelId:u.channelId});const id=stringId(utils.getPeerId(peer));if(map.has(id))onTyping?.(id);}catch{}return;}
       const patch=dialogUpdatePatch(u);if(!patch)return;
       try{
        const rawPeer=u.channelId?new Api.PeerChannel({channelId:u.channelId}):u.peer?.peer||u.peer;
@@ -176,6 +221,7 @@ async function connectedAdapter(client,me){
        if(!dialog)return;
        if(dialog.dialog&&Object.hasOwn(patch,'readOutboxMaxId'))applyDialogPatch(dialog.dialog,{readOutboxMaxId:patch.readOutboxMaxId});
        if(dialog.dialog&&Object.hasOwn(patch,'readInboxMaxId'))applyDialogPatch(dialog.dialog,{readInboxMaxId:patch.readInboxMaxId});
+       if(dialog.dialog&&u.className==='UpdateNotifySettings')dialog.dialog.notifySettings=u.notifySettings;
        if(dialog.dialog&&Object.hasOwn(patch,'unreadMark'))dialog.dialog.unreadMark=patch.unreadMark;
        if(Object.hasOwn(patch,'pinned'))dialog.pinned=patch.pinned;
        onDialogPatch?.(id,patch);

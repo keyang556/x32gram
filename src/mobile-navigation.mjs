@@ -1,11 +1,12 @@
+import {validOwnReply} from './chat-actions.mjs';
 // Mobile layout is a presentation preference only: no separate reduced-feature client.
 export const MOBILE_MEDIA_QUERY='(max-width: 700px), (pointer: coarse) and (max-width: 1024px)';
 export function resolveLayout(preference,narrow){
  return preference==='mobile'||(preference!=='desktop'&&narrow)?'mobile':'desktop';
 }
 export const canDownload=m=>!!(m?.file&&!m.restricted&&typeof m.file.name==='string');
-export function canJumpToOriginal(m,history){
- return !!m?.replyTo&&history.some(q=>q.id===m.replyTo);
+export function canJumpToOriginal(m,history,{allowFetch=false}={}){
+ return validOwnReply(m)&&(allowFetch||history.some(q=>q.id===m.replyTo));
 }
 // Pure touch-gesture state used by the UI. Scrolling/multi-touch/cancel never
 // activates a message. Opening an action dialog is reversible/non-destructive.

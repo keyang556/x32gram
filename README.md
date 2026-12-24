@@ -1,6 +1,16 @@
-# x32gram — 0.1.0 alpha 13
+# x32gram — 0.1.0 alpha 14
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
+
+## Design principles
+
+- **Usability:** familiar, complete everyday chat workflows; clear state, predictable actions, minimal interruption.
+- **Accessibility:** native semantics and keyboard-first navigation; screen readers and touch are first-class, not a reduced alternative interface.
+- **Browser compatibility:** verify multiple browser engines, detect capabilities, keep dependencies patched; gracefully disable unsupported capabilities rather than blocking basic chat.
+- **Static deployment:** maintain deployability on GitHub Pages and other static HTTPS hosts. Account traffic goes directly to Telegram; avoid requiring an app server, paid storage or third-party trackers.
+- **Performance:** lazy-load optional features, page and bound large data, preserve focus and drafts, avoid unnecessary network calls or repeated announcements.
+
+**核心原則：** 易用性、無障礙、跨瀏覽器相容性、純靜態部署、效能。以一般使用者與螢幕閱讀器使用者共同使用的完整介面為目標。新增功能不能以犧牲這些原則為代價；舊瀏覽器以能力偵測與適當降級維持基本聊天，安全性修正持續更新。
 
 ## Try it
 
@@ -157,3 +167,22 @@ Canonical source IDs are android, desktop, webk, unigram, ios, tgx, x32, and off
 ### Compatibility direction
 
 Keep patched dependencies and Telegram protocol implementation current. Legacy-browser support should use capability detection, graceful degradation, and if necessary a separately targeted build from the same maintained source rather than an insecure historical release. Firefox ESR 115 on Windows 7/8.1 is a candidate for basic-chat verification, not yet a confirmed supported platform. Large streaming file downloads require the native save picker, and media functionality depends on browser codecs and permissions.
+
+## Export a chat history
+
+Open a conversation's chat menu and choose Export chat history. The native dialog offers HTML, JSON or both; optional inclusive local start and end dates; an own-message filter; photos, videos, voice messages, video messages, stickers, GIFs and other files; and a per-file size limit (1/4/8/16/32 MiB, default 8 MiB). Selecting any attachment categories or both formats creates a ZIP archive with `messages.html` and/or `result.json` plus relative attachment paths, following the [Telegram Desktop settings design](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/export/export_settings.h) and the [single-chat JSON schema](https://core.telegram.org/import-export). Public groups/channels are always own-message-only. The HTML is escaped offline content, with no scripts, remote links or automatic media loads; untrusted attachment files are not executed or embedded.
+
+This is a bounded, single-chat browser export, not Telegram Desktop's full account export. Each job checks at most 5,000 messages, includes at most 2,000 messages and 32 MiB of eligible media, and uses bounded metadata/archive sizes. A hard limit or unavailable eligible media transfer marks the artifact partial (filename and HTML/JSON status). Narrow and split the dates for larger histories. Protected, disappearing or otherwise restricted messages are omitted completely; selected unavailable/unknown-size/over-limit files are counted and never downloaded in violation of the selected size. Migrated-chat history, separate forum-topic exports, custom emoji referenced in text, reactions, full rich-text formatting, file-reference refresh and CDN redirects are not yet handled. JSON contains a documented subset of the Telegram schema, plus x32gram_export completeness metadata.
+
+Live exports use Telegram's [Takeout API](https://core.telegram.org/api/takeout), with only the selected peer data flags, split ranges, takeout-wrapped history/search and media requests, and session finish on success or cancellation. Telegram may require a security waiting period or confirmation on another logged-in device. There is no fallback bulk download path when Takeout is blocked. Completion produces a local in-memory artifact. Download explicitly, or separately confirm upload to the account's Saved Messages. No file is uploaded automatically; a copy in Saved Messages may contain other people's chat data. Mocked Takeout TL serialization and the synthetic offline demo are tested; real-account permissions, actual transfer and physical screen-reader behavior remain unverified.
+
+
+## Alpha 14: chat controls, link review and UnigramPlus audio
+
+- Chats: Shift+F10/context menu key or right-click on a chat-list row opens its own menu, without switching chats. Mute/unmute and mark as read/unread use Telegram account methods, and reflect their server flags. The header chat menu also provides these actions.
+- Replies: an unloaded same-chat original message can be fetched into a bounded historical window ending at the original; a native notice explains how to go back to the latest messages. This never merges a disjoint page into the tail, does not acknowledge historical read state, and preserves the draft. Missing and cross-chat originals remain unavailable.
+- Ordinary external message links open a confirmation showing the canonical URL, domain and local warnings for mismatched text/host, HTTP, internationalized hosts and invisible/directional characters. Cancel is the initial focus. No site is fetched or checked for reputation until explicit navigation; no claim of safety, malware scanning or redirect detection. Native browser context menu actions and sponsored-message click reporting are unchanged. Reference: [Web K changelog](https://github.com/morethanwords/tweb/blob/master/CHANGELOG.md). Do not mirror authenticated threat intelligence feeds without redistribution permission.
+- Independent UnigramPlus original functional effects now add four events (13 total): remote typing, voice recording start, stop and cancel, each optional and Off by default. Remote typing is rate-limited and current-chat only; text status expires without repeatedly interrupting the screen reader. The recording stop cue is the original add-on's recording-send effect, played on local stop rather than claiming server send. Normal send feedback follows actual send. Original assets and independent GPL 2 attribution: [UnigramPlus-sounds.md](static/licenses/UnigramPlus-sounds.md). No MIDI, music or new synthesized cues.
+- Chromium 158 and WebKit 26.5 (Linux headless WPE) demo verified desktop and mobile viewports for selected chat actions, historical reply jump, local link review, and export ZIP contents + simulated Saved Messages delivery. Physical AT, real Telegram account, and Firefox/Safari device tests remain outstanding. Headless Firefox startup failed due cloud graphics limitations, not a demonstrated app incompatibility.
+
+繁體中文：本版新增聊天匯出（HTML／JSON、日期與附件、下載或確認傳送至我的收藏）、聊天室靜音／標記已讀未讀、跳到尚未載入的原始訊息、外部連結確認，以及 UnigramPlus 四種可獨立設定的原始提示音。匯出有瀏覽器端的安全容量限制，超出會顯示部分匯出；真實 Telegram 帳號仍待驗證。

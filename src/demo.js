@@ -1,11 +1,30 @@
+import {buildChatExport,EXPORT_LIMITS} from './chat-export.mjs';
 import {createSettingsSync,SETTINGS_FILENAME} from './settings-sync.mjs';
 import {scanDialogBatches} from './chat-folders.mjs';
 import {accountUploadBytes,writeDownload} from './file-transfers.mjs';
 export function demoAdapter() {
  const dialogs=[{id:'1',name:'測試群組',unread:2,type:'group',pinned:true,muted:true,unreadMentions:1},{id:'2',isSelf:true,name:'我的收藏',unread:0,type:'user'},{id:'3',name:'測試好友',isContact:true,unread:0,type:'user',verified:true,premium:true,latest:{id:200,out:true},readOutboxMaxId:200},{id:'4',name:'測試封存聊天室',unread:0,type:'group',archived:true,scam:true},{id:'5',name:'測試聯絡人',isContact:true,unread:0,type:'user'},{id:'6',name:'測試陌生人',isContact:false,unread:1,type:'user'}];
  const now=Math.floor(Date.now()/1000);
- const histories={'1':Array.from({length:36},(_,i)=>({id:i+1,sender:i%3===0?'我':i%2?'小美':'小明',links:i===30?[{label:'Telegram',url:'https://telegram.org/',host:'telegram.org'}]:[],text:i===31?'請看附件，這是測試檔案。':i===32?'回覆測試檔案':`這是第 ${i+1} 則測試訊息`,date:now-(36-i)*60,out:i%3===0,replyTo:i===32?32:null,file:i===31?{name:'report.txt',size:22,kind:'文件'}:null})), '2':[{id:101,sender:'我',text:'自己的筆記',date:now,out:true}],'3':[{id:200,sender:'我',text:'你好！',date:now,out:true,read:true}],'4':[{id:301,sender:'小美',text:'你好！',date:now,out:false}],'5':[{id:401,sender:'測試聯絡人',text:'你好！',date:now,out:false}],'6':[{id:501,sender:'測試陌生人',text:'你好！',date:now,out:false}]};
+ const histories={'1':Array.from({length:36},(_,i)=>({id:i+1,sender:i%3===0?'我':i%2?'小美':'小明',links:i===30?[{label:'Telegram',url:'https://telegram.org/',host:'telegram.org'}]:[],text:i===31?'請看附件，這是測試檔案。':i===32?'回覆測試檔案':`這是第 ${i+1} 則測試訊息`,date:now-(36-i)*60,out:i%3===0,replyTo:i===32?32:i===34?5:null,file:i===31?{name:'report.txt',size:22,kind:'文件'}:null})), '2':[{id:101,sender:'我',text:'自己的筆記',date:now,out:true}],'3':[{id:200,sender:'我',text:'你好！',date:now,out:true,read:true}],'4':[{id:301,sender:'小美',text:'你好！',date:now,out:false}],'5':[{id:401,sender:'測試聯絡人',text:'你好！',date:now,out:false}],'6':[{id:501,sender:'測試陌生人',text:'你好！',date:now,out:false}]};
  const list=id=>histories[id] ||= [];
+ const exportInfo=id=>{const d=dialogs.find(x=>x.id===id);return d?{id:d.id,bareId:d.id,name:d.name,isSelf:!!d.isSelf,public:false,restricted:!!d.restricted,exportType:d.isSelf?'saved_messages':d.type==='group'?'private_group':'personal_chat'}:null;};
+ const exportChat=(id,options,signal,onProgress,labels)=>{
+  const chat=exportInfo(id);if(!chat)throw Error('CHAT_EXPORT_RESTRICTED');
+  return buildChatExport({chat,options,signal,onProgress,labels,source:{
+   async *messages(){for(const m of [...list(id)].reverse()){
+    const blob=m.file?.blob||(m.file?.name==='report.txt'?new Blob(['OpenChat demo file\n']):null);
+    const media=m.file?{kind:'file',filename:m.file.name,size:blob?.size||m.file.size,downloadable:!!blob,blob}:null;
+    yield {...m,media};
+   }},
+   async download(media){if(!media.blob)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');return new Uint8Array(await media.blob.arrayBuffer());}
+  }});
+ };
+ const saveChatExport=async(artifact,caption,signal,onProgress=()=>{})=>{
+  if(signal?.aborted||!artifact?.blob?.size||artifact.blob.size>EXPORT_LIMITS.archiveBytes)throw Error('CHAT_EXPORT_INVALID');
+  const target=list('2'),message={id:Math.max(0,...target.map(m=>m.id))+1,sender:'我',text:caption,date:Math.floor(Date.now()/1000),out:true,file:{name:artifact.filename,size:artifact.blob.size,kind:'文件',blob:artifact.blob}};
+  target.push(message);dialogs.find(d=>d.isSelf).latest={id:message.id,out:true};onProgress(1);return {id:message.id};
+ };
+
  // The demo keeps synthetic backups only in its own Saved Messages history.
  const settingsSync=createSettingsSync({selfId:'2',
   upload:async(bytes,caption)=>{
@@ -19,7 +38,7 @@ export function demoAdapter() {
   })),
   download:async m=>list('2').find(x=>x.id===m.id)?.file?.blob?.arrayBuffer()
  });
- return {demo:true,...settingsSync,scanDialogs:()=>scanDialogBatches(async function*(folder){for(const d of dialogs.filter(x=>!!x.archived===(folder===1)))yield {...d}}),uploadLimit:accountUploadBytes(),account:'離線示範（無網路）',setPinned:async(id,pinned)=>{dialogs.find(d=>d.id===id).pinned=pinned},setArchived:async(id,archived)=>{dialogs.find(d=>d.id===id).archived=archived},savedDialog:async()=>({...dialogs.find(d=>d.isSelf)}),folders:async()=>[{id:'2',title:'Personal',contacts:true,nonContacts:true,include:['2'],exclude:[],pinned:['2']},{id:'3',title:'Groups',groups:true,excludeArchived:true,include:[],exclude:[],pinned:['1']}],
+ return {demo:true,exportChatInfo:exportInfo,exportChat,saveChatExport,...settingsSync,setMuted:async(id,muted)=>{dialogs.find(d=>d.id===id).muted=muted;return {muted}},setUnread:async(id,unread)=>{const d=dialogs.find(d=>d.id===id);d.unreadMark=unread;if(!unread)d.unread=0;return unread?{unreadMark:true}:{unreadMark:false,unread:0}},replyContext:async(id,mid)=>{const messages=list(id);if(!messages.some(m=>m.id===mid))throw Error('MESSAGE_NOT_AVAILABLE');return messages.filter(m=>m.id<=mid).slice(-30)},scanDialogs:()=>scanDialogBatches(async function*(folder){for(const d of dialogs.filter(x=>!!x.archived===(folder===1)))yield {...d}}),uploadLimit:accountUploadBytes(),account:'離線示範（無網路）',setPinned:async(id,pinned)=>{dialogs.find(d=>d.id===id).pinned=pinned},setArchived:async(id,archived)=>{dialogs.find(d=>d.id===id).archived=archived},savedDialog:async()=>({...dialogs.find(d=>d.isSelf)}),folders:async()=>[{id:'2',title:'Personal',contacts:true,nonContacts:true,include:['2'],exclude:[],pinned:['2']},{id:'3',title:'Groups',groups:true,excludeArchived:true,include:[],exclude:[],pinned:['1']}],
  forwardMessage:async(id,m,targetId)=>{const original=list(id).find(x=>x.id===m.id);if(!original||original.restricted||m.restricted||original.serviceAction)throw Error('Restricted message');const next={...original,id:Math.max(0,...list(targetId).map(x=>x.id))+1,replyTo:null,out:true,sender:'我',forwardedFrom:original.sender};list(targetId).push(next);dialogs.find(d=>d.id===targetId).latest={id:next.id,out:true};return [next];},
  forwardToSaved:async(id,mid)=>{const m=list(id).find(x=>x.id===mid);if(!m||m.restricted)throw Error('Restricted message');list('2').push({...m,id:Math.max(0,...list('2').map(x=>x.id))+1,replyTo:null,out:true,forwardedFrom:m.sender});},dialogs:async(_limit,folder=0)=>dialogs.filter(x=>!!x.archived===(folder===1)).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).map(x=>({...x})),messages:async(id,before=0)=>list(id).filter(m=>!before||m.id<before).slice(-20),markRead:async(id)=>{dialogs.find(d=>d.id===id).unread=0},send:async(id,text,file,replyTo,progress)=>{if(file)progress(1);const m={id:Math.max(0,...list(id).map(x=>x.id))+1,sender:'我',text,date:Math.floor(Date.now()/1000),out:true,replyTo,file:file?{name:file.name,size:file.size,kind:'文件',blob:file}:null};list(id).push(m);dialogs.find(d=>d.id===id).latest={id:m.id,out:true};return m},sendVoice:async(id,prepared,replyTo,progress)=>{progress(1);const m={id:Math.max(0,...list(id).map(x=>x.id))+1,sender:'我',text:'',date:Math.floor(Date.now()/1000),out:true,replyTo,file:{name:'voice.ogg',size:prepared.blob.size,kind:'語音訊息',blob:prepared.blob,duration:prepared.duration}};list(id).push(m);dialogs.find(d=>d.id===id).latest={id:m.id,out:true};return m},edit:async(id,mid,text)=>{const m=list(id).find(x=>x.id===mid);m.text=text;return {...m}},remove:async(id,mid)=>{histories[id]=list(id).filter(m=>m.id!==mid)},download:async(m,progress,{write,signal}={})=>{const blob=m.file.blob||new Blob(['OpenChat demo file\n']);if(write){await writeDownload(blob.stream(),write,{size:blob.size,progress,signal});return;}progress(1);return blob},logout:async()=>{},subscribe:()=>()=>{}};
 }

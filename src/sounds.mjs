@@ -15,6 +15,10 @@ export const SOUND_OPTIONS=Object.freeze({
  sent:Object.freeze({android:SOUND_SCHEMES.telegram.sent,webk:'sounds/webk/message_sent.mp3',ios:'sounds/ios/MessageSent.mp3',x32:SOUND_SCHEMES.minimal.sent}),
  received:Object.freeze({android:SOUND_SCHEMES.telegram.received,unigram:'sounds/unigram/received.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.minimal.received}),
  notification:Object.freeze({desktop:SOUND_SCHEMES.telegram.notification,webk:'sounds/webk/notification.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.minimal.notification}),
+ typing:Object.freeze({unigramplus:'sounds/unigramplus/Typing.wav'}),
+ voice_start:Object.freeze({unigramplus:'sounds/unigramplus/start_recording_voice_message.wav'}),
+ voice_end:Object.freeze({unigramplus:'sounds/unigramplus/send_voice_message.wav'}),
+ voice_cancel:Object.freeze({unigramplus:'sounds/unigramplus/cancel_voice_message_recording.wav'}),
  call_incoming:Object.freeze({desktop:SOUND_SCHEMES.telegram.call_incoming,x32:SOUND_SCHEMES.minimal.call_incoming}),
  call_outgoing:Object.freeze({android:'sounds/android/voip_ringback.mp3',desktop:SOUND_SCHEMES.telegram.call_outgoing,tgx:'sounds/tgx/voip_ringback.mp3',ios:'sounds/ios/voip_ringback.mp3',x32:SOUND_SCHEMES.minimal.call_outgoing}),
  call_connecting:Object.freeze({android:'sounds/android/voip_connecting.mp3',desktop:SOUND_SCHEMES.telegram.call_connecting,x32:SOUND_SCHEMES.minimal.call_connecting}),
@@ -34,7 +38,7 @@ const LABELS=Object.freeze({
  call_end:{android:'Telegram Android / Unigram',desktop:'Telegram Desktop / Web A / Web K'},
  call_error:{android:'Telegram Android / Unigram / Web K'}
 });
-const BASE_LABELS=Object.freeze({android:'Telegram Android',desktop:'Telegram Desktop',webk:'Telegram Web K',unigram:'Unigram',ios:'Telegram iOS',tgx:'Telegram X',x32:'x32gram 音效',off:'關閉音效'});
+const BASE_LABELS=Object.freeze({android:'Telegram Android',desktop:'Telegram Desktop',webk:'Telegram Web K',unigram:'Unigram',ios:'Telegram iOS',tgx:'Telegram X',unigramplus:'UnigramPlus',x32:'x32gram 音效',off:'關閉音效'});
 export function soundOptionLabel(event,id){return LABELS[event]?.[id]||BASE_LABELS[id]||''}
 export const SOUND_EVENT_ALIASES=Object.freeze({
  sent:{tgx:'android',unigram:'webk'},received:{tgx:'android'},notification:{weba:'webk'},
@@ -60,7 +64,7 @@ export function canonicalSoundId(id,aliases=SOUND_ID_ALIASES){
 export function validSoundChoice(event,choice){return typeof choice==='string'&&Object.hasOwn(SOUND_OPTIONS,event)&&(choice==='off'||Object.hasOwn(SOUND_OPTIONS[event],choice))}
 export function soundPreset(scheme){
  const preset=canonicalSoundId(scheme);
- return Object.fromEntries(SOUND_EVENTS.map(event=>[event,preset==='off'?'off':preset==='x32'?'x32':Object.hasOwn(SOUND_OPTIONS[event],'desktop')?'desktop':'android']));
+ return Object.fromEntries(SOUND_EVENTS.map(event=>[event,preset==='off'?'off':preset==='x32'?(Object.hasOwn(SOUND_OPTIONS[event],'x32')?'x32':'off'):Object.hasOwn(SOUND_OPTIONS[event],'desktop')?'desktop':Object.hasOwn(SOUND_OPTIONS[event],'android')?'android':'off']));
 }
 export function resolveSoundChoice(event,id){const canonical=canonicalSoundId(id);const aliases=SOUND_EVENT_ALIASES[event];const mapped=typeof canonical==='string'&&aliases&&Object.hasOwn(aliases,canonical)?canonicalSoundId(aliases[canonical]):canonical;return validSoundChoice(event,mapped)?mapped:soundPreset('telegram')[event]}
 export function normalizeSoundSettings(s={}){
@@ -83,9 +87,9 @@ export function callCueForTransition(prior,next,reason){
  return null;
 }
 export function createSoundPlayer({AudioClass=globalThis.Audio,clock=()=>Date.now(),setIntervalFn=setInterval,clearIntervalFn=clearInterval,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout}={}){
- let settings=normalizeSoundSettings(),active=null,activeEvent=null,lastIncoming=-Infinity,call=null,callAudio=null,watch=null,serial=0,blocked=false,busyTimer=null;
+ let settings=normalizeSoundSettings(),active=null,activeEvent=null,lastIncoming=-Infinity,call=null,callAudio=null,watch=null,serial=0,blocked=false,busyTimer=null,lastTyping=-Infinity,activeResolve=null;
  const callLoop=()=>!!call&&(loops.has(call.event)||(call.event==='connecting'&&settings.choices.call_connecting==='android'));
- function stop(){if(active){try{active.pause()}catch{}active=null;activeEvent=null}}
+ function stop(){if(active){try{active.pause()}catch{}active=null;activeEvent=null}const resolve=activeResolve;activeResolve=null;resolve?.(false)}
  function clearCallAudio(){serial++;if(busyTimer!==null){clearTimeoutFn(busyTimer);busyTimer=null;}if(callAudio){try{callAudio.pause()}catch{}callAudio=null}}
  function report(value){blocked=value;call?.onBlocked?.(value)}
  function stopCall(){clearCallAudio();if(watch!==null){clearIntervalFn(watch);watch=null}report(false);call=null}
@@ -137,13 +141,16 @@ export function createSoundPlayer({AudioClass=globalThis.Audio,clock=()=>Date.no
    else if(watch!==null){clearIntervalFn(watch);watch=null}
   }
  }
- async function play(event,{preview=false}={}){
+ async function play(event,{preview=false,wait=false}={}){
   const path=soundPath(settings,event);
   if(!path||!settings.volume||!AudioClass||callAudio)return false;
-  if(event!=='sent'&&!preview){const now=clock();if(now-lastIncoming<500)return false;lastIncoming=now;}
+  if(!preview&&event==='typing'){const now=clock();if(now-lastTyping<5000||active&&activeEvent!=='typing')return false;lastTyping=now;}
+  if(!preview&&['received','notification'].includes(event)){const now=clock();if(now-lastIncoming<500)return false;lastIncoming=now;}
   // Keep alerts from overlapping each other or flooding screen reader speech.
   stop();
-  try{const audio=new AudioClass('./'+path);active=audio;activeEvent=event;audio.volume=settings.volume;await audio.play();return true}catch{return false;}
+  try{const audio=new AudioClass('./'+path);active=audio;activeEvent=event;audio.volume=settings.volume;
+   if(wait)return await new Promise(resolve=>{let timer;const finish=ok=>{clearTimeoutFn(timer);if(active===audio){activeResolve=null;stop();}resolve(ok);};activeResolve=()=>{clearTimeoutFn(timer);resolve(false);};audio.onended=()=>finish(true);timer=setTimeoutFn(()=>finish(false),1000);Promise.resolve(audio.play()).catch(()=>finish(false));});
+   audio.onended=()=>{if(active===audio){active=null;activeEvent=null;}};await audio.play();return true}catch{if(activeEvent===event)stop();return false;}
  }
  return {configure,play,stop,setCallCue,stopCall,retryCall,finishConnecting};
 }

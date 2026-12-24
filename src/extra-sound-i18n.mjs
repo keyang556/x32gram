@@ -1,0 +1,10 @@
+export const extraSoundRows = `對方輸入中音效|Other person typing sound|对方输入中音效|Sonido de escritura de otra persona|Звук набора собеседника|Звук набору співрозмовника
+試聽輸入中音效|Preview typing sound|试听输入中音效|Escuchar sonido de escritura|Прослушать звук набора|Прослухати звук набору
+語音錄音開始音效|Voice recording start sound|语音录音开始音效|Sonido de inicio de grabación|Звук начала записи|Звук початку запису
+試聽錄音開始音效|Preview recording start sound|试听录音开始音效|Escuchar inicio de grabación|Прослушать начало записи|Прослухати початок запису
+語音錄音停止音效|Voice recording stop sound|语音录音停止音效|Sonido de fin de grabación|Звук остановки записи|Звук зупинки запису
+試聽錄音停止音效|Preview recording stop sound|试听录音停止音效|Escuchar fin de grabación|Прослушать остановку записи|Прослухати зупинку запису
+語音錄音取消音效|Voice recording cancel sound|语音录音取消音效|Sonido de cancelación de grabación|Звук отмены записи|Звук скасування запису
+試聽錄音取消音效|Preview recording cancel sound|试听录音取消音效|Escuchar cancelación de grabación|Прослушать отмену записи|Прослухати скасування запису
+輸入中音效僅在目前聊天收到對方輸入狀態時播放，最多每五秒一次。錄音停止音效源自 UnigramPlus 的錄音傳送提示。|Typing sound plays only for incoming typing activity in the current chat, at most once every five seconds. The recording stop sound is adapted from the UnigramPlus recording sent cue.|输入中音效仅在当前聊天收到对方输入状态时播放，最多每五秒一次。录音停止音效源自 UnigramPlus 的录音发送提示。|El sonido de escritura solo se reproduce al recibir actividad de escritura de otra persona en el chat actual, como máximo una vez cada cinco segundos. El sonido de fin de grabación procede del aviso de envío de UnigramPlus.|Звук набора воспроизводится только при получении статуса набора собеседника в текущем чате, не чаще раза в пять секунд. Звук остановки записи взят из сигнала отправки записи UnigramPlus.|Звук набору відтворюється лише для вхідного статусу набору в поточному чаті, не частіше одного разу на п’ять секунд. Звук зупинки запису походить із сигналу надсилання запису UnigramPlus.
+有人正在輸入…|Someone is typing…|有人正在输入…|Alguien está escribiendo…|Кто-то печатает…|Хтось набирає повідомлення…`;

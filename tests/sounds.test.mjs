@@ -64,7 +64,7 @@ test('Event choices list real platform assets only and migrate older profiles',(
  assert.equal(validSoundChoice('notification','android'),false);
  assert.equal(validSoundChoice('call_outgoing',['android']),false);
  assert.equal(normalizeSoundSettings({scheme:'minimal'}).scheme,'x32');
- assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]==='x32'));
+ assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]===(validSoundChoice(e,'x32')?'x32':'off')));
  const mixed=normalizeSoundSettings({choices:{...choices,call_busy:'android',sent:'off',received:'x32'}});
  assert.equal(mixed.scheme,'custom');assert.equal(mixed.choices.call_busy,'android');
  const repaired=normalizeSoundSettings({scheme:'x32',choices:{...mixed.choices,call_busy:'removed-id',received:'minimal',call_incoming:'android'}});assert.equal(repaired.choices.call_busy,'desktop');assert.equal(repaired.choices.received,'x32');assert.equal(repaired.choices.call_incoming,'desktop');assert.equal(repaired.choices.sent,'off');

@@ -20,8 +20,8 @@ export function messageParts(message,chat,loaded=[],now=new Date()){
  // Keep the body separate from the quoted message so the reply is not mistaken for the original.
  // Do not fabricate delivery state, replies, or inferred sender names.
  if(!m.out && (chat?.type==='group'||chat?.type==='channel'))meta(senderName(m));
- const q=m.replyTo?loaded.find(x=>x.id===m.replyTo):null;
- if(m.replyTo)meta(q?t('回覆 {sender}',{sender:senderName(q)}):t('回覆先前訊息'));
+ const q=m.replyTo&&!m.replyOutsideChat?loaded.find(x=>x.id===m.replyTo):null;
+ if(m.replyTo)meta(m.replyOutsideChat?t('原始訊息位於其他聊天室'):q?t('回覆 {sender}',{sender:senderName(q)}):t('回覆先前訊息'));
  if(m.forwardedFrom)meta(t('轉傳自 {sender}',{sender:m.forwardedFrom}));
  if(m.file)body([t(m.file.kind),m.file.name,bytes(m.file.size)].filter(Boolean).join(separator()));
  if(m.text||m.serviceAction)body(messageText(m));

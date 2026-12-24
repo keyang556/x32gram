@@ -3,7 +3,7 @@ const stopTracks=stream=>{for(const track of stream?.getTracks?.()||[])try{track
 export function createVoiceRecorder({
  MediaRecorderClass=globalThis.MediaRecorder,mediaDevices=globalThis.navigator?.mediaDevices,
  secureContext=globalThis.isSecureContext,prepare=prepareVoiceNote,onState=()=>{},
- clock=()=>performance.now(),allowed=()=>true,maxSeconds=VOICE_MAX_SECONDS,maxBytes=VOICE_MAX_BYTES
+ clock=()=>performance.now(),beforeRecording,allowed=()=>true,maxSeconds=VOICE_MAX_SECONDS,maxBytes=VOICE_MAX_BYTES
 }={}){
  let phase='idle',stream=null,recorder=null,token=0,prepared=null,startedAt=0,chunks=[],bytes=0,timer=null,convertAbort=null,resolveStopped=null,stopped=null;
  const mime=()=>voiceMimeType(MediaRecorderClass);
@@ -39,6 +39,8 @@ export function createVoiceRecorder({
   catch{if(stamp===token)cancel('VOICE_MIC_DENIED');return false}
   if(stamp!==token||!allowed()){stopTracks(obtained);if(stamp===token)cancel();return false}
   stream=obtained;chunks=[];bytes=0;prepared=null;
+  // Await the optional pre-capture cue before MediaRecorder captures audio.
+  if(beforeRecording){try{await beforeRecording()}catch{}if(stamp!==token||!allowed()){stopTracks(obtained);if(stamp===token)cancel();return false;}}
   try{
    const r=new MediaRecorderClass(obtained,{mimeType:type,audioBitsPerSecond:48000});
    recorder=r;stopped=new Promise(resolve=>{resolveStopped=resolve});
