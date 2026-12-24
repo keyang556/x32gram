@@ -3,8 +3,7 @@ export const MOBILE_MEDIA_QUERY='(max-width: 700px), (pointer: coarse) and (max-
 export function resolveLayout(preference,narrow){
  return preference==='mobile'||(preference!=='desktop'&&narrow)?'mobile':'desktop';
 }
-export const MAX_DOWNLOAD_BYTES=25*1024*1024;
-export const canDownload=m=>!!(m?.file&&!m.restricted&&typeof m.file.name==='string'&&(!m.file.size||m.file.size<=MAX_DOWNLOAD_BYTES));
+export const canDownload=m=>!!(m?.file&&!m.restricted&&typeof m.file.name==='string');
 export function canJumpToOriginal(m,history){
  return !!m?.replyTo&&history.some(q=>q.id===m.replyTo);
 }

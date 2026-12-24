@@ -26,3 +26,5 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #app[data-layout=mobile] #conversation,#app[data-layout=mobile] #chatsPane{padding:.75rem}
 #app[data-layout=mobile] .bar button{min-height:2.75rem}
 #app[data-layout=mobile] #composer{scroll-margin-bottom:.75rem}
+
+.message-link{display:inline-block;max-width:100%;overflow-wrap:anywhere;margin:.35rem .3rem .35rem 0}

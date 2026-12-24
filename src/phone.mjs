@@ -1,9 +1,22 @@
 import {getCountries,getCountryCallingCode,parsePhoneNumberFromString} from 'libphonenumber-js/min';
 const countries=getCountries();
+// Telegram Android's countries.txt lists HK as Hong Kong and MO as Macau;
+// preserve these short country names rather than CLDR's long SAR forms.
+// Localized names are fixed before Intl sorting (no network/locale changes needed).
+const shortNames=Object.freeze({
+ en:{HK:'Hong Kong',MO:'Macau'},'zh-Hant':{HK:'香港',MO:'澳門'},
+ 'zh-Hans':{HK:'香港',MO:'澳门'},es:{HK:'Hong Kong',MO:'Macao'},
+ ru:{HK:'Гонконг',MO:'Макао'},uk:{HK:'Гонконг',MO:'Макао'}
+});
+function namesFor(locale){
+ const l=new Intl.Locale(locale);
+ const key=l.language==='zh'?(l.script==='Hans'||['CN','SG'].includes(l.region)?'zh-Hans':'zh-Hant'):l.language;
+ return shortNames[key]||shortNames.en;
+}
 export function countryOptions(locale='zh-TW'){
  const display=new Intl.DisplayNames([locale],{type:'region'});
- const collator=new Intl.Collator(locale);
- return countries.map(code=>({code,name:display.of(code)||code,callingCode:getCountryCallingCode(code)})).sort((a,b)=>collator.compare(a.name,b.name));
+ const collator=new Intl.Collator(locale),names=namesFor(locale);
+ return countries.map(code=>({code,name:names[code]||display.of(code)||code,callingCode:getCountryCallingCode(code)})).sort((a,b)=>collator.compare(a.name,b.name));
 }
 export function defaultCountry(locales=[]){
  for(const locale of locales){

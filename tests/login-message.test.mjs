@@ -20,7 +20,7 @@ test('Message summary reads reply recipient, current message, then original; pre
  const q={id:2,sender:'甲',text:'原始訊息'};
  const m={id:3,sender:'乙',text:'附件',file:{kind:'文件',name:'test.exe',size:100},replyTo:2,date:1760000000,out:false};
  const summary=messageSummary(m,{type:'group'},[q],new Date(1760000000000));
- assert.match(summary,/^乙，回覆 甲，文件，test\.exe，100 B，附件，原始訊息：原始訊息，接收於 今天/);
+ assert.match(summary,/^乙，回覆 甲，檔案，test\.exe，100 B，附件，原始訊息：原始訊息，接收於 今天/);
  assert.ok(!summary.includes('已讀'));assert.match(messageSummary({...m,out:true,read:true},{type:'user'},[q]),/傳送於.+已讀$/);
  assert.ok(!messageSummary(m,{type:'user'},[q]).startsWith('乙'));
 });
@@ -28,5 +28,5 @@ test('Message summary reads reply recipient, current message, then original; pre
 test('Replies distinguish unloaded originals and file-only originals',()=>{
  const m={id:3,sender:'乙',text:'新的內容',replyTo:2,out:false};
  assert.equal(messageSummary(m,{type:'user'},[]),'回覆先前訊息，新的內容，原始訊息：尚未載入');
- assert.equal(messageSummary(m,{type:'user'},[{id:2,out:true,file:{name:'old.pdf',kind:'文件',size:10}}]),'回覆 我，新的內容，原始訊息：文件，old.pdf，10 B');
+ assert.equal(messageSummary(m,{type:'user'},[{id:2,out:true,file:{name:'old.pdf',kind:'文件',size:10}}]),'回覆 我，新的內容，原始訊息：檔案，old.pdf，10 B');
 });

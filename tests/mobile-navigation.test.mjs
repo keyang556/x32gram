@@ -6,7 +6,7 @@ test('Layout selection responds to screen size while allowing manual override',(
  assert.equal(resolveLayout('desktop',true),'desktop');assert.equal(resolveLayout('mobile',false),'mobile');
 });
 test('Only eligible file and loaded quote controls are exposed',()=>{
- assert.equal(canDownload({file:{name:'a.txt',size:1}}),true);assert.equal(canDownload({file:{name:'a.txt',size:28*1024*1024}}),false);
+ assert.equal(canDownload({file:{name:'a.txt',size:1}}),true);assert.equal(canDownload({file:{name:'a.txt',size:28*1024*1024}}),true);
  assert.equal(canDownload({file:{name:'a.txt'},restricted:true}),false);assert.equal(canDownload({text:'a'}),false);
  assert.equal(canJumpToOriginal({replyTo:3},[{id:3}]),true);assert.equal(canJumpToOriginal({replyTo:3},[{id:5}]),false);
 });

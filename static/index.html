@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 6</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 7</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
@@ -29,8 +29,8 @@
 <h3 id="realLoginTitle">登入 Telegram（實驗）</h3>
 <p id="appConfigStatus"></p>
 <form id="login" autocomplete="off" novalidate>
-<label for="country">國家／地區與國碼（必填）</label><select id="country" required autocomplete="country" aria-describedby="countryHint"></select>
-<p id="countryHint" class="hint">選擇手機號碼所屬的國家或地區。</p>
+<label for="country">國家</label><select id="country" required autocomplete="country" aria-describedby="countryHint"></select>
+<p id="countryHint" class="hint">選擇電話號碼所屬的國家。</p>
 <label for="phone">電話號碼（必填）</label><div class="phoneRow"><span id="countryPrefix" aria-hidden="true"></span><input type="tel" id="phone" required autocomplete="tel" aria-describedby="phoneHint phoneError"></div>
 <p id="phoneHint" class="hint">可輸入當地號碼，例如 0912 345 678，也可輸入含 + 國碼的完整國際號碼。</p><p id="phoneError" class="fieldError"></p>
 <details id="apiSettings" open><summary>Telegram API 應用程式設定</summary>
@@ -46,7 +46,8 @@
 <div class="layout">
 <nav aria-labelledby="chatsTitle" id="chatsPane">
 <h2 id="chatsTitle">聊天列表</h2>
-<label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList">
+<div class="bar"><button type="button" id="savedMessages" aria-keyshortcuts="Control+0 Meta+0">我的收藏</button><button type="button" id="archiveChats" aria-pressed="false" aria-keyshortcuts="Control+9 Meta+9">封存的聊天室</button><button type="button" id="refreshChats">重新整理聊天室清單</button></div>
+<label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList" aria-keyshortcuts="Control+F Meta+F">
 <p id="chatCount"></p><p id="chatHint">上下鍵選擇聊天，Enter 開啟。向右鍵開啟並移至訊息。</p>
 <ul id="chatList" role="list" class="items" aria-label="已載入聊天" aria-describedby="chatHint"></ul>
 <button id="moreChats" type="button">載入更多聊天</button>
@@ -55,7 +56,7 @@
 <button id="backChats" type="button" hidden>回到聊天列表</button>
 <h2 id="conversationTitle" tabindex="-1">請選擇聊天</h2>
 <div id="conversationControls" hidden>
-<div class="bar"><button id="toLast" type="button">前往最新訊息</button><button id="toCompose" type="button">前往輸入框</button><button id="refresh" type="button">重新整理</button></div>
+<div class="bar"><button id="chatMenuBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+\ Meta+\">聊天室選單</button><button id="toLast" type="button">前往最新訊息</button><button id="toCompose" type="button">前往輸入框</button><button id="refresh" type="button">重新整理</button></div>
 <p id="mobileMessageHint" hidden>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</p>
 <p id="messageHint">每則訊息為三級標題，可用螢幕閱讀器的標題導覽瀏覽；Tab 移至該則訊息的選項按鈕。聚焦標題後，↑ 舊一則、↓ 新一則，Home／End 移到清單兩端。在最舊訊息再按 ↑ 會載入更早的訊息。訊息標題上按 Enter 或 Shift+F10 開啟目前訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式；也可用上一則及下一則按鈕。</p>
 <div class="bar"><button id="older" type="button">載入較舊訊息</button><button id="prev" type="button">上一則訊息</button><button id="next" type="button">下一則訊息</button><button id="actions" type="button">目前訊息操作</button></div>
@@ -65,15 +66,16 @@
 <form id="composer"><p id="replyInfo" hidden></p><button id="cancelReply" type="button" hidden>取消回覆或編輯</button>
 <label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="composeHint replyInfo messageTextError"></textarea>
 <p id="composeHint">Ctrl+Enter 傳送，Enter 換行。編輯框按 Escape 回到最近瀏覽訊息，不會傳送。</p>
-<p id="messageTextError" class="fieldError"></p><label for="attachment">選擇附件（選填，最多 25 MiB）</label><input id="attachment" type="file" aria-describedby="attachmentError"><p id="attachmentError" class="fieldError"></p>
-<div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText" aria-hidden="true"></span></div>
+<p id="messageTextError" class="fieldError"></p><label for="attachment">選擇附件（選填）</label><input id="attachment" type="file" aria-describedby="uploadLimit attachmentError"><p id="uploadLimit"></p><p id="attachmentError" class="fieldError"></p>
+<div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText" aria-hidden="true"></span> <button type="button" id="cancelTransfer">取消傳輸</button></div>
 <button id="send" type="submit">傳送</button></form>
 </div></section></div></section>
 </main>
+<dialog id="chatMenuDialog" aria-labelledby="chatMenuTitle"><h2 id="chatMenuTitle">聊天室選單</h2><div id="chatMenuButtons" class="dialogButtons"></div><button type="button" id="closeChatMenu">關閉</button></dialog>
 <dialog id="actionsDialog" aria-labelledby="actionsTitle" aria-describedby="actionSummary"><h2 id="actionsTitle">訊息操作</h2><p id="actionSummary"></p><div id="actionButtons" class="dialogButtons"></div><button id="closeActions" type="button">關閉</button></dialog>
 <dialog id="authDialog" aria-labelledby="authTitle"><form id="authStep" autocomplete="off"><h2 id="authTitle">Telegram 登入</h2><label id="authLabel" for="authValue">登入驗證</label><input id="authValue" type="password" autocomplete="off" required><button type="submit">確認</button><button id="cancelAuth" type="button">取消登入</button></form></dialog>
 <dialog id="confirmDialog" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmDescription"><h2 id="confirmTitle">確認操作</h2><p id="confirmDescription"></p><div class="bar"><button id="cancelConfirm" type="button" autofocus>取消</button><button id="acceptConfirm" type="button">確認</button></div></dialog>
-<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：每則訊息為三級標題，Tab 到該則訊息選項；以 NVDA 的 H／3 瀏覽標題，或聚焦標題後以上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：每則訊息為三級標題，Tab 到該則訊息選項；以 NVDA 的 H／3 瀏覽標題，或聚焦標題後以上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</li><li>Ctrl+0／Command+0：開啟我的收藏；Ctrl+9／Command+9：切換封存的聊天室；Ctrl+F／Command+F：篩選聊天室清單；Alt+↑／↓：上一個或下一個聊天室；Ctrl+Alt+Home／End：第一個或最後一個聊天室；Ctrl+反斜線：聊天室選單。瀏覽器或輔助技術可能攔截部分快捷鍵，可改用畫面上的按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
 <footer><p><a href="https://github.com/keyang556/x32gram" target="_blank" rel="noopener noreferrer">GitHub 原始碼（新分頁）</a> · 實驗版 · 支援本機測試與靜態主機部署。尚未完成通話及所有 Telegram 功能。</p></footer>
 <script src="./deployment-config.js" defer></script>
 <script src="./app.js" defer></script>
