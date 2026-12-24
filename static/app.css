@@ -33,3 +33,5 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 
 /* Native remember-sign-in checkboxes remain constrained to their own target. */
 .remember-control{max-width:38rem;min-width:0}.remember-control label{display:flex;align-items:center;gap:.55rem;min-height:2.75rem}.remember-control input[type=checkbox]{width:1.25rem;height:1.25rem;flex:none;margin:0}.remember-control p{font-size:.9rem}#sessionBar{flex-wrap:wrap;gap:.75rem}#showApiHash,#showAuthPassword{margin:.35rem .25rem .35rem 0}
+
+#callPanel{border:2px solid var(--line,#888);border-radius:.6rem;padding:.85rem;margin:.8rem 0;max-width:100%;overflow-wrap:anywhere}#callPanel h2,#callPanel h3{margin:.3rem 0}.callPanel .bar{flex-wrap:wrap}#callEmojis{display:flex;flex-wrap:wrap;gap:.65rem 1rem;padding-inline-start:1.6rem}#callEmojis li{max-width:100%}#callEmojis li span:first-child{font-size:1.35em}#focusCall{margin-top:.6rem}

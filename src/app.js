@@ -1,3 +1,5 @@
+import {canSubmitMessage} from './composer.mjs';
+import {createCallUI} from './calls/ui.mjs';
 import {scopeFor,indexedSessionBackend,createRememberStore,restoreCredentials,appDescriptor,setPasswordVisibility} from './remember-session.mjs';
 import {applyMessageTabStops,orderMessageControls} from './message-focus.mjs';
 import {shortcutCommand,adjacentChat} from './shortcuts.mjs';
@@ -146,7 +148,7 @@ function refreshLocaleUI(){
  $('send').textContent=t(editId?'儲存編輯':'傳送');
  if(adapter?.demo)$('account').textContent=t(adapter.account);
  $('conversationTitle').textContent=current?dialogTitle(currentChat()):t('請選擇聊天');
- if(adapter){renderChats();if(current)renderHistory();}
+ if(adapter){renderChats();if(current)renderHistory();}callUi.render();updateSendAvailability();
  if(replyTo){const m=history.find(x=>x.id===replyTo);if(m)$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});}
  else if(editId)$('replyInfo').textContent=t('編輯自己的訊息');
  for(const id of ['apiId','apiHash','phone','messageText','attachment'])if($(id).dataset.errorKey)$(id+'Error').textContent=t($(id).dataset.errorKey);
@@ -169,6 +171,21 @@ const fail=e=>error('操作未完成。請檢查連線、權限或 Telegram 狀�
 const button=(text,click)=>{const b=document.createElement('button');b.type='button';b.textContent=t(text);b.addEventListener('click',click);return b};
 const findMsg=()=>history.find(m=>String(m.id)===selectedMessage);
 const currentChat=()=>dialogs.find(d=>d.id===current)||(currentDetails?.id===current?currentDetails:null);
+function updateSendAvailability(){
+ const file=$('attachment').files[0];
+ $('send').disabled=!canSubmitMessage({text:$('messageText').value,file,editing:!!editId,busy,ready:!!adapter&&!!current&&!$('conversationControls').hidden});
+ $('removeAttachment').hidden=!file;$('removeAttachment').disabled=busy;
+}
+$('messageText').addEventListener('input',updateSendAvailability);
+$('attachment').addEventListener('change',updateSendAvailability);
+$('removeAttachment').addEventListener('click',()=>{if(busy)return;$('attachment').value='';clearFieldErrors('attachment');updateSendAvailability();$('attachment').focus()});
+
+const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
+ notifyIncoming:stillIncoming=>{
+  if(isPageBackground())browserNotifications.show({body:t('收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>isPageBackground()&&stillIncoming()});
+ },onError:()=>say('通話失敗。請檢查麥克風、網路或對方的 Telegram 版本。')
+});
+
 const msgLabel=m=>messageSummary(m,currentChat(),history);
 const rowSelector='[data-id]';
 function setRoving(container,id,focus=false){
@@ -198,6 +215,7 @@ function movement(container,e,onSelect,other){
  other?.(e,b);
 }
 function renderChats(){
+ callUi.render();
  if(current){const title=dialogTitle(currentChat());if($('conversationTitle').textContent!==title)$('conversationTitle').textContent=title;}
  const f=$('filter').value.toLowerCase().trim(), list=$('chatList');
  const filtered=dialogs.filter(d=>dialogName(d).toLowerCase().includes(f));
@@ -340,7 +358,7 @@ function restoreDraft(){
  if(d.editId&&history.some(m=>m.id===d.editId&&m.out)){editId=d.editId;$('send').textContent=t('儲存編輯');$('replyInfo').hidden=false;$('replyInfo').textContent=t('編輯自己的訊息');$('cancelReply').hidden=false}
  else if(d.replyTo){const m=history.find(m=>m.id===d.replyTo);if(m){replyTo=m.id;$('replyInfo').hidden=false;$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});$('cancelReply').hidden=false}}
 }
-function clearReply(){replyTo=null;editId=null;$('replyInfo').hidden=true;$('replyInfo').textContent='';$('cancelReply').hidden=true;$('send').textContent=t('傳送')}
+function clearReply(){replyTo=null;editId=null;$('replyInfo').hidden=true;$('replyInfo').textContent='';$('cancelReply').hidden=true;$('send').textContent=t('傳送');updateSendAvailability()}
 function merge(list){const map=new Map(history.map(m=>[m.id,m]));for(const m of list)map.set(m.id,m);history=[...map.values()].sort((a,b)=>a.id-b.id)}
 async function loadSponsors(id,gen){
  sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;
@@ -355,12 +373,12 @@ async function openChat(id){
  if(current===id&&!$('conversationControls').hidden){setPane('conversation');focusHistory();return;}
  if(current&&current!==id&&$('attachment').files.length){say('請先傳送或移除目前選取的附件，再切換聊天室。');$('attachment').focus();return;}
  if(current&&current!==id&&!$('conversationControls').hidden)saveDraft();
- current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;setPane('conversation');chooseChat(id);const gen=++generation;clearReply();$('messageText').value='';$('attachment').value='';history=[];selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
+ current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;callUi.render();setPane('conversation');chooseChat(id);const gen=++generation;clearReply();$('messageText').value='';$('attachment').value='';history=[];selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
  try{
   // Do not open a broadcast channel unless its sponsored messages can also be retrieved.
   await loadSponsors(id,gen);if(gen!==generation)return;
   const result=await adapter.messages(id);if(gen!==generation)return;
-  history=result;const openedDialog=currentChat();if(openedDialog&&history.length&&history.at(-1).id>=(openedDialog.latest?.id||0)){openedDialog.latest={id:history.at(-1).id,out:!!history.at(-1).out};}restoreDraft(); $('conversation').removeAttribute('aria-busy');$('conversationControls').hidden=false;renderHistory({focus:conversationVisible()});
+  history=result;const openedDialog=currentChat();if(openedDialog&&history.length&&history.at(-1).id>=(openedDialog.latest?.id||0)){openedDialog.latest={id:history.at(-1).id,out:!!history.at(-1).out};}restoreDraft(); $('conversation').removeAttribute('aria-busy');$('conversationControls').hidden=false;updateSendAvailability();renderHistory({focus:conversationVisible()});
   if(!history.length&&conversationVisible())$('messageText').focus();
   say('已開啟 {name}，{count} 則訊息',{name:$('conversationTitle').textContent,count:history.length});
   if(history.length&&conversationVisible()){const mark=await adapter.markRead(id,history.at(-1).id);if(mark!==false)lastRead.set(id,history.at(-1).id);if(mark!==false&&gen===generation){noteDialogRead(currentChat(),history.at(-1).id);renderChats();}}
@@ -369,7 +387,7 @@ async function openChat(id){
 async function refreshHistory(){if(!current||busy)return;const gen=generation,id=current;try{const result=await adapter.messages(id);if(gen!==generation)return;merge(result);renderHistory();say('已重新整理訊息');}catch(e){fail(e)}}
 async function older(step=false){if(!current||busy||!history.length||loadingOlder)return;loadingOlder=true;const gen=generation,id=current,before=history[0].id;try{const result=await adapter.messages(id,before);if(gen!==generation)return;merge(result);renderHistory();if(step===true&&selectedMessage===String(before)&&document.activeElement?.closest('#history')){const pos=history.findIndex(x=>x.id===before);if(pos>0)chooseMsg(history[pos-1].id,true);}say(result.length?'已載入 {count} 則較舊訊息':'無更多較舊訊息',{count:result.length});}catch(e){fail(e)}finally{loadingOlder=false}}
 function moveMessage(delta){const i=history.findIndex(m=>String(m.id)===selectedMessage);const m=history[i+delta];if(m)chooseMsg(m.id,true);else if(delta<0&&i===0){focusHistory();older(true)}}
-function focusCompose(){if(current)setPane('conversation');$('messageText').focus()}
+function focusCompose(){if(current)setPane('conversation');updateSendAvailability();$('messageText').focus()}
 function focusChat(){setPane('chats');if(selectedChat)setRoving($('chatList'),selectedChat,true);else $('filter').focus()}
 function focusHistory(){if(current)setPane('conversation');if(selectedMessage)chooseMsg(selectedMessage,true);else focusCompose()}
 function progress(v){$('transferWrap').hidden=false;let n=Math.max(0,Math.min(100,Math.round(v*100)));if(!Number.isFinite(n))return;$('transfer').value=n;$('transferText').textContent=n+'%';const bucket=Math.floor(n/10);if(bucket>lastProgressBucket){lastProgressBucket=bucket;say('傳輸進度 {percent}%',{percent:bucket*10})}}
@@ -382,7 +400,7 @@ async function downloadMessage(m){
  if(busy||!adapter||!canDownload(m))return;
  const filename=sanitizeFilename(m.file.name),large=requiresSavePicker(m.file.size);
  if(large&&typeof window.showSaveFilePicker!=='function'){error('此瀏覽器不支援大型檔案直接儲存。請使用支援檔案儲存選擇器的瀏覽器再試。');return;}
- busy=true;let writer;
+ busy=true;updateSendAvailability();let writer;
  try{
   // Invoke native picker within the initiating click/keyboard activation.
   if(large){const handle=await window.showSaveFilePicker({suggestedName:filename});writer=await handle.createWritable();}
@@ -398,7 +416,7 @@ async function downloadMessage(m){
   if(writer)await writer.abort().catch(()=>{});
   if(transferController?.signal.aborted||e?.name==='AbortError'){say('傳輸已取消');return;}
   throw e;
- }finally{busy=false;finishTransfer()}
+ }finally{busy=false;updateSendAvailability();finishTransfer()}
 }
 let forwardState=null;
 function forwardLabel(d){
@@ -530,7 +548,7 @@ $('moreChats').addEventListener('click',async()=>{chatLimit+=50;try{await refres
 $('prev').addEventListener('click',()=>moveMessage(-1));$('next').addEventListener('click',()=>moveMessage(1));$('actions').addEventListener('click',()=>showActions($('actions')));$('older').addEventListener('click',older);$('refresh').addEventListener('click',refreshHistory);
 $('backChats').addEventListener('click',focusChat);$('toLast').addEventListener('click',()=>history.length?chooseMsg(history.at(-1).id,true):focusCompose());$('toCompose').addEventListener('click',focusCompose);
 $('cancelReply').addEventListener('click',()=>{clearReply();focusCompose()});
-$('messageText').addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();focusHistory()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();$('composer').requestSubmit()}});
+$('messageText').addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();focusHistory()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();if(!$('send').disabled)$('composer').requestSubmit()}});
 $('composer').addEventListener('submit',async e=>{
  e.preventDefault();if(busy||!adapter||!current)return;const text=$('messageText').value,file=$('attachment').files[0],id=current,gen=generation;
  clearFieldErrors('messageText','attachment');error('');if(!text.trim()&&!file){fieldError('messageText','請輸入訊息或選擇附件。');say('訊息未傳送：請輸入文字或選擇附件。');focusCompose();return;}
@@ -538,10 +556,10 @@ $('composer').addEventListener('submit',async e=>{
  if(file&&file.size===0){fieldError('attachment','無法傳送空白檔案。');$('attachment').focus();return}
  if(editId&&file){fieldError('attachment','此版不支援編輯時附加檔案。請移除附件。');$('attachment').focus();return}
  busy=true;$('send').disabled=true;error('');
- try{const signal=file?startTransfer():undefined;const wasEditing=!!editId;const m=editId?await adapter.edit(id,editId,text):await adapter.send(id,text,file,replyTo,value=>{progress(value);if(value>=1){completeUpload=true;$('cancelTransfer').disabled=true;}},signal);if(!wasEditing&&gen===generation){noteDialogMessage(currentChat(),m,{visible:true});renderChats();}if(gen===generation){merge([m]);renderHistory();$('messageText').value='';$('attachment').value='';clearReply();drafts.delete(id);say('訊息已傳送或更新');if(!wasEditing)sounds.play('sent');focusCompose();}}catch(e){if(transferController?.signal.aborted&&!completeUpload)say('傳輸已取消');else fail(e)}finally{busy=false;$('send').disabled=false;finishTransfer();}
+ try{const signal=file?startTransfer():undefined;const wasEditing=!!editId;const m=editId?await adapter.edit(id,editId,text):await adapter.send(id,text,file,replyTo,value=>{progress(value);if(value>=1){completeUpload=true;$('cancelTransfer').disabled=true;}},signal);if(!wasEditing&&gen===generation){noteDialogMessage(currentChat(),m,{visible:true});renderChats();}if(gen===generation){merge([m]);renderHistory();$('messageText').value='';$('attachment').value='';clearReply();drafts.delete(id);say('訊息已傳送或更新');if(!wasEditing)sounds.play('sent');focusCompose();}}catch(e){if(transferController?.signal.aborted&&!completeUpload)say('傳輸已取消');else fail(e)}finally{busy=false;updateSendAvailability();finishTransfer();}
 });
 function announceIncoming(){incomingCount++;clearTimeout(incomingTimer);incomingTimer=setTimeout(()=>{say('收到 {count} 則新訊息，焦點未移動',{count:incomingCount});incomingCount=0},500)}
-async function begin(a){adapter=a;$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');unsubscribe=a.subscribe((id,m)=>{const d=dialogs.find(d=>d.id===id)||(current===id?currentChat():null);const visible=id===current&&conversationVisible();
+async function begin(a){adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');unsubscribe=a.subscribe((id,m)=>{const d=dialogs.find(d=>d.id===id)||(current===id?currentChat():null);const visible=id===current&&conversationVisible();
  const isNew=noteDialogMessage(d,m,{visible});if(isNew)renderChats();
  if(eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})){
   browserNotifications.show({body:t('收到新的 Telegram 訊息。'),lang:getLocale(),stillEligible:()=>eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})});
@@ -556,7 +574,7 @@ function setLoginBusy(value){
  $('rememberLogin').disabled=value&&!restoring;
 }
 function resetClientUi(){
- unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();drafts.clear();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';$('attachment').value='';$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;
+ callUi.detach();unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();drafts.clear();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';$('attachment').value='';$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;
 }
 async function forgetRemembered(){
  ++rememberEpoch;

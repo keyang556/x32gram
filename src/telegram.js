@@ -1,3 +1,4 @@
+import {createCallController} from './calls/controller.mjs';
 import {authorizeSession} from './remember-session.mjs';
 import {normalizeFolders,canForwardMessage,missingFolderPeerIds} from './chat-folders.mjs';
 import {messageLinks} from './message-links.mjs';
@@ -40,8 +41,12 @@ async function connectedAdapter(client,me){
   const map=new Map(),folderInputPeers=new Map();
   const peer=id=>{const d=map.get(id);if(!d)throw Error('找不到聊天');return d.inputEntity};
   function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,isSelf:id===selfId,isContact:!!(d.entity?.contact||d.entity?.mutualContact),username:d.entity?.username||'',lastDate:d.message?.date instanceof Date?Math.floor(d.message.date.getTime()/1000):Number(d.message?.date||0),canPost:d.isChannel&&!d.isGroup?!!(d.entity?.creator||d.entity?.adminRights?.postMessages):!d.entity?.left&&!d.entity?.kicked&&!d.entity?.deleted,name:d.name||d.title||name(d.entity),type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,...normalizeDialogStatus(d)}}
-  return {demo:false,account:name(me),uploadLimit,
-   sessionSnapshot:()=>client.session.save(),disconnect:()=>client.disconnect(),
+  const calls=createCallController({client,selfId:String(me.id),
+   getDialog:id=>{const d=map.get(id),u=d?.entity;if(!d||!d.isUser||!u||u.bot||u.self||u.deleted||!u.id)return undefined;
+    try{return {userId:String(u.id),inputUser:utils.getInputUser(d.inputEntity),name:d.name||name(u),allowed:String(u.id)!==String(me.id)}}catch{return undefined}},
+   getIncomingName:id=>{const d=map.get(id);return d?.name||d?.entity&&name(d.entity)||''}});
+  return {demo:false,account:name(me),uploadLimit,calls,
+   sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},
    langpack:async(langCode,keys)=>{
     if(!Array.isArray(keys)||!keys.length)return [];
     for(const langPack of ['webk','web']){
@@ -154,6 +159,6 @@ async function connectedAdapter(client,me){
     client.addEventHandler(fn,event);client.addEventHandler(onRaw,raw);
     return ()=>{client.removeEventHandler(fn,event);client.removeEventHandler(onRaw,raw);};
    },
-   logout:async()=>{try{await client.invoke(new Api.auth.LogOut());}finally{await client.disconnect();}}
+   logout:async()=>{try{await calls.destroy();await client.invoke(new Api.auth.LogOut());}finally{await client.disconnect();}}
   };
 }
