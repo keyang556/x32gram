@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {SOUND_SCHEMES,normalizeSoundSettings,createSoundPlayer} from '../src/sounds.mjs';
+import {SOUND_SCHEMES,SOUND_OPTIONS,SOUND_EVENTS,soundPreset,validSoundChoice,normalizeSoundSettings,createSoundPlayer} from '../src/sounds.mjs';
 test('Audio files exist and sound settings default safely',()=>{
- assert.deepEqual(normalizeSoundSettings({scheme:'bad',volume:9}),{scheme:'telegram',volume:1});
- assert.deepEqual(normalizeSoundSettings(),{scheme:'telegram',volume:.45});
- for(const paths of Object.values(SOUND_SCHEMES))for(const path of Object.values(paths))assert.ok(fs.statSync(new URL('../static/'+path,import.meta.url)).size>44);
+ assert.deepEqual(normalizeSoundSettings({scheme:'bad',volume:9}),{scheme:'telegram',volume:1,choices:soundPreset('telegram')});
+ assert.deepEqual(normalizeSoundSettings(),{scheme:'telegram',volume:.45,choices:soundPreset('telegram')});
+ for(const paths of Object.values(SOUND_OPTIONS))for(const path of Object.values(paths))assert.ok(fs.statSync(new URL('../static/'+path,import.meta.url)).size>44);
 });
 test('Sound selection, incoming throttle, preview and off behavior',async()=>{
  let now=0,plays=[];
@@ -28,7 +28,7 @@ test('Call cues match official states, preserve connection cue, ignore duplicate
  assert.equal(callCueForTransition('active','active'),undefined);
  assert.equal(callCueForTransition('active','ended'),'end');
  assert.equal(callCueForTransition('ringing','ended','busy'),'busy');
- assert.equal(callCueForTransition('connecting','error'),'end');
+ assert.equal(callCueForTransition('connecting','error'),'error');
  assert.equal(callCueForTransition('ended','idle'),null);
 });
 test('Call loops do not restart or overlap messages, stop on transition or preference changes',async()=>{
@@ -54,4 +54,46 @@ test('Autoplay rejection does not retry continuously; explicit retry and teardow
  assert.equal(tries,1);assert.equal(blocked.at(-1),true);
  watch();watch();assert.equal(tries,1);assert.equal(await p.retryCall(),true);assert.equal(tries,2);
  p.stopCall();assert.equal(watch,null);assert.equal(blocked.at(-1),false);
+});
+test('Event choices list real platform assets only and migrate older profiles',()=>{
+ const choices=soundPreset('telegram');
+ assert.equal(choices.sent,'android');assert.equal(choices.notification,'desktop');
+ assert.equal(choices.call_outgoing,'desktop');assert.equal(choices.call_error,'desktop');
+ assert.equal(validSoundChoice('sent','desktop'),false);
+ assert.equal(validSoundChoice('call_incoming','android'),false);
+ assert.equal(validSoundChoice('notification','android'),false);
+ assert.equal(validSoundChoice('call_outgoing',['android']),false);
+ assert.equal(normalizeSoundSettings({scheme:'minimal'}).scheme,'x32');
+ assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]==='x32'));
+ const mixed=normalizeSoundSettings({choices:{...choices,call_busy:'android',sent:'off',received:'x32'}});
+ assert.equal(mixed.scheme,'custom');assert.equal(mixed.choices.call_busy,'android');
+ const repaired=normalizeSoundSettings({scheme:'x32',choices:{...mixed.choices,call_busy:'removed-id',received:'minimal',call_incoming:'android'}});assert.equal(repaired.choices.call_busy,'desktop');assert.equal(repaired.choices.received,'x32');assert.equal(repaired.choices.call_incoming,'desktop');assert.equal(repaired.choices.sent,'off');
+ assert.equal(mixed.choices.sent,'off');assert.equal(mixed.choices.received,'x32');
+});
+test('Mixed messages, Android connecting loop and busy cadence, independent Off',async()=>{
+ const all=[];let stopBusy,seq=0;
+ class FakeAudio {constructor(path){this.path=path;all.push(this)}pause(){this.paused=true}async play(){}}
+ const p=createSoundPlayer({AudioClass:FakeAudio,setIntervalFn:()=>++seq,clearIntervalFn:()=>{},setTimeoutFn:(fn,ms)=>{assert.equal(ms,1500);stopBusy=fn;return 1},clearTimeoutFn:()=>{}});
+ p.configure({choices:{...soundPreset('telegram'),sent:'off',received:'x32',call_connecting:'android',call_busy:'android'}});
+ assert.equal(await p.play('sent'),false);
+ await p.play('received',{preview:true});assert.match(all.at(-1).path,/minimal\/received.wav/);
+ p.setCallCue('connecting');assert.equal(all.at(-1).loop,true);assert.match(all.at(-1).path,/android\/voip_connecting.mp3/);
+ const connecting=all.at(-1);p.finishConnecting();assert.equal(connecting.paused,true);
+ p.setCallCue('busy');await new Promise(r=>setImmediate(r));const busy=all.at(-1);
+ assert.equal(busy.loop,true);assert.match(busy.path,/android\/voip_busy.mp3/);stopBusy();assert.ok(busy.paused);
+ p.stopCall();
+});
+test('Per-event source aliases deduplicate identical official sound files',async()=>{
+ const {resolveSoundChoice,soundOptionLabel,canonicalSoundId}=await import('../src/sounds.mjs');
+ assert.equal(canonicalSoundId('old',{old:'older',older:'x32'}),'x32');assert.equal(canonicalSoundId('a',{a:'b',b:'a'}),undefined);
+ assert.equal(resolveSoundChoice('sent','unigram'),'webk');assert.equal(resolveSoundChoice('sent','tgx'),'android');
+ assert.equal(resolveSoundChoice('call_incoming','unigram'),'desktop');
+ assert.equal(resolveSoundChoice('call_connecting','ios'),'android');
+ assert.equal(resolveSoundChoice('call_outgoing','ios'),'ios');
+ assert.match(soundOptionLabel('sent','webk'),/Unigram/);
+ const crypto=await import('node:crypto');
+ for(const options of Object.values(SOUND_OPTIONS)){
+  const hashes=Object.values(options).map(path=>crypto.createHash('sha256').update(fs.readFileSync(new URL('../static/'+path,import.meta.url))).digest('hex'));
+  assert.equal(new Set(hashes).size,hashes.length);
+ }
 });

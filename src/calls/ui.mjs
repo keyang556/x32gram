@@ -98,7 +98,7 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
   if(prior!=='incoming'&&current==='incoming'){
    if(!isDemo)notifyIncoming?.(()=>phase()==='incoming'&&!!state.enabled);
   }
-  if(current==='active'&&callSoundBlocked)stopRing();
+  if(current==='active'){sounds.finishConnecting();if(callSoundBlocked)stopRing();}
   if(TERMINAL_CALL_PHASES.includes(current))stopAudio();
   else if(state.remoteStream&&state.remoteStream!==stream){audio.srcObject=state.remoteStream;void playAudio();}
   render();

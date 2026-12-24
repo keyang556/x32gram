@@ -104,3 +104,12 @@ test('Demo writes and restores synthetic Saved Messages only',async()=>{
  await demo.backupSettings(encodeSettings(other),description);
  assert.deepEqual((await demo.restoreSettingsBackup()).settings,other);
 });
+test('V2 preserves event-specific x32, Android, Desktop and Off; v1 still readable',async()=>{
+ const {soundPreset}=await import('../src/sounds.mjs');
+ const v2={...settings,sounds:{volume:.5,choices:{...soundPreset('telegram'),sent:'off',received:'x32',call_connecting:'android'}}};
+ const future={...v2,sounds:{volume:.5,choices:{...v2.sounds.choices,sent:'desktop',call_incoming:'unknown',received:'minimal'}}};
+ const sanitized=decodeSettings(encodeSettings(future));assert.equal(sanitized.sounds.choices.sent,'android');assert.equal(sanitized.sounds.choices.call_incoming,'desktop');assert.equal(sanitized.sounds.choices.received,'x32');assert.equal(sanitized.sounds.choices.call_connecting,'android');
+ const data=encodeSettings(v2);assert.equal(JSON.parse(new TextDecoder().decode(data)).version,2);
+ assert.deepEqual(decodeSettings(data),v2);assert.deepEqual(decodeSettings(encoded),settings);
+ for(const invalid of [{...v2.sounds.choices,foreign:'x32'},{...v2.sounds.choices,call_busy:['android']}])assert.throws(()=>encodeSettings({...v2,sounds:{volume:1,choices:invalid}}));
+});

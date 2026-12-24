@@ -1,10 +1,11 @@
+import {SOUND_EVENTS,SOUND_ID_PATTERN,resolveSoundChoice,canonicalSoundId} from './sounds.mjs';
 // A portable settings backup deliberately excludes account/session material,
 // notification permissions, microphone/call opt-ins, messages and device data.
 export const SETTINGS_FILENAME='x32gram-settings.json';
 export const SETTINGS_MARKER='X32GRAM_SETTINGS_V1';
 export const SETTINGS_MAX_BYTES=4096;
 export const SETTINGS_SEARCH_LIMIT=20;
-const FORMAT='x32gram-settings',VERSION=1;
+const FORMAT='x32gram-settings';
 const languages=new Set(['auto','en','zh-Hant','zh-Hans','es','ru','uk']);
 const layouts=new Set(['auto','desktop','mobile']);
 const schemes=new Set(['telegram','minimal','off']);
@@ -14,17 +15,22 @@ function exactKeys(value,keys){
  const actual=Object.keys(value);
  return actual.length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 }
-export function validateSettings(value){
+export function validateSettings(value,version){
  if(!exactKeys(value,['language','layout','sounds'])||
     !languages.has(value.language)||!layouts.has(value.layout)||
-    !exactKeys(value.sounds,['scheme','volume'])||!schemes.has(value.sounds.scheme)||
-    !Number.isFinite(value.sounds.volume)||value.sounds.volume<0||value.sounds.volume>1)throw invalid();
- // Construct a fresh allowlisted object; never spread an imported object.
- return {language:value.language,layout:value.layout,sounds:{scheme:value.sounds.scheme,volume:value.sounds.volume}};
+    !Number.isFinite(value.sounds?.volume)||value.sounds.volume<0||value.sounds.volume>1)throw invalid();
+ const root={language:value.language,layout:value.layout};
+ if((version===undefined||version===1)&&exactKeys(value.sounds,['scheme','volume'])&&typeof value.sounds.scheme==='string'&&SOUND_ID_PATTERN.test(value.sounds.scheme)){
+  return {...root,sounds:{scheme:schemes.has(value.sounds.scheme)?value.sounds.scheme:canonicalSoundId(value.sounds.scheme)==='x32'?'minimal':'telegram',volume:value.sounds.volume}};
+ }
+ if((version===undefined||version===2)&&exactKeys(value.sounds,['choices','volume'])&&value.sounds.choices&&typeof value.sounds.choices==='object'&&!Array.isArray(value.sounds.choices)&&Object.keys(value.sounds.choices).every(e=>SOUND_EVENTS.includes(e)&&typeof value.sounds.choices[e]==='string'&&SOUND_ID_PATTERN.test(value.sounds.choices[e]))){
+  return {...root,sounds:{volume:value.sounds.volume,choices:Object.fromEntries(SOUND_EVENTS.map(e=>[e,resolveSoundChoice(e,Object.hasOwn(value.sounds.choices,e)?value.sounds.choices[e]:undefined)]))}};
+ }
+ throw invalid();
 }
 export function encodeSettings(value){
- const settings=validateSettings(value);
- return new TextEncoder().encode(JSON.stringify({format:FORMAT,version:VERSION,settings},null,2)+'\n');
+ const settings=validateSettings(value),version=settings.sounds.choices?2:1;
+ return new TextEncoder().encode(JSON.stringify({format:FORMAT,version,settings},null,2)+'\n');
 }
 function checkedBytes(value){
  const bytes=value instanceof ArrayBuffer?new Uint8Array(value):value instanceof Uint8Array?value:null;
@@ -34,8 +40,8 @@ function checkedBytes(value){
 export function decodeSettings(value){
  try{
   const bytes=checkedBytes(value),doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-  if(!exactKeys(doc,['format','version','settings'])||doc.format!==FORMAT||doc.version!==VERSION)throw invalid();
-  return validateSettings(doc.settings);
+  if(!exactKeys(doc,['format','version','settings'])||doc.format!==FORMAT||![1,2].includes(doc.version))throw invalid();
+  return validateSettings(doc.settings,doc.version);
  }catch{throw invalid()}
 }
 export function settingsCaption(description){

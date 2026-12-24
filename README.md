@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 12
+# x32gram — 0.1.0 alpha 13
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -147,3 +147,13 @@ Privacy and local storage is accessible before login and from Settings → Priva
 ## Alpha 12: call sounds
 
 The Telegram sound scheme uses the five official Desktop one-to-one call cues with their source and license notices. Incoming and outgoing ring until their phase changes; connecting, busy and call end are one-shot cues (network errors use end, not busy). The simple sound profile uses edited/reused existing x32gram cues. Settings → Notifications and Sounds includes previews of all five; scheme, volume and Off apply to both message and call audio. The browser may prevent unsolicited audio before interaction, in which case the call panel offers an explicit Play call sound control; no microphone or notification permission is requested to preview a sound. Group calls are not implemented.
+
+## Alpha 13: per-event sound choices
+
+Settings → Notifications and Sounds now contains nine independently selectable events: sent, received, new-message notification, inbound call, outgoing call, connecting, busy, end, and failure. Each has a native labelled select and preview. Available sources are deduplicated official bundled effects from Telegram Android, Desktop, and iOS, Web A/K, Telegram X and Unigram, x32gram sounds, and Off. Identical-bytes source names are grouped; only matching bundled sounds are shown. OS-selected and unverified musical ringtone assets are excluded. Android uses OS sounds for call incoming and background notifications; Desktop has no separate bundled sent/in-chat receive cue. Android connecting loops until active, and its busy cue repeats for up to 1.5 seconds. Android's busy and end file are identical, while its failed cue is distinct. The original combined Telegram default, x32gram preset, and Off can be applied to all events at once.
+
+Canonical source IDs are android, desktop, webk, unigram, ios, tgx, x32, and off, where supported for the event. Keep renames centralized in SOUND_ID_ALIASES and event-specific deduplication aliases in SOUND_EVENT_ALIASES; minimal maps to x32. Existing preferences are migrated without affecting other settings, and unknown/unavailable per-event IDs fall back only for that event to the system default. Version 2 portable backups include the complete event choices and volume, alongside unchanged general preferences; V1 backup imports remain supported. Unknown well-formed IDs in V2 are repaired to defaults and known legacy aliases migrated, but malformed fields, extra keys and credentials remain rejected. The original Saved Messages caption marker stays stable for discovery. No new x32gram audio assets were generated in this release.
+
+### Compatibility direction
+
+Keep patched dependencies and Telegram protocol implementation current. Legacy-browser support should use capability detection, graceful degradation, and if necessary a separately targeted build from the same maintained source rather than an insecure historical release. Firefox ESR 115 on Windows 7/8.1 is a candidate for basic-chat verification, not yet a confirmed supported platform. Large streaming file downloads require the native save picker, and media functionality depends on browser codecs and permissions.

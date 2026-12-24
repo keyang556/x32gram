@@ -13,7 +13,7 @@ import {uniqueDialogs,sortedFolderDialogs,canForwardMessage,folderNeedsScan,FOLD
 import {messageSummary} from './message-summary.mjs';
 import {dialogBadges,noteDialogMessage,noteDialogRead,applyDialogPatch} from './dialog-status.mjs';
 import {LANGUAGES,chooseLocale,setLocale,getLocale,t,applyOfficialStrings,OFFICIAL_KEYS} from './i18n.mjs';
-import {createSoundPlayer,normalizeSoundSettings} from './sounds.mjs';
+import {createSoundPlayer,normalizeSoundSettings,soundPreset,SOUND_OPTIONS,soundOptionLabel} from './sounds.mjs';
 import {createBrowserNotifications,isPageBackground,eligibleIncomingNotification} from './browser-notifications.mjs';
 import {MOBILE_MEDIA_QUERY,resolveLayout,createLongPress,canDownload,canJumpToOriginal} from './mobile-navigation.mjs';
 import {requiresSavePicker,sanitizeFilename} from './file-transfers.mjs';
@@ -52,15 +52,29 @@ function renderCountries(preserve=true){
 function updateCountry(){const info=options.find(x=>x.code===country.value);$('countryPrefix').textContent=info?'+'+info.callingCode:'';}
 country.addEventListener('change',()=>{updateCountry();clearFieldErrors('phone')});renderCountries(false);applyStaticLocale();
 const sounds=createSoundPlayer();
-let soundSettings;try{soundSettings=normalizeSoundSettings(JSON.parse(readPreference('sounds','{}')))}catch{soundSettings=normalizeSoundSettings()}
+const savedSounds=readPreference('sounds',null);let soundSettings;try{soundSettings=normalizeSoundSettings(savedSounds===null?{}:JSON.parse(savedSounds))}catch{soundSettings=normalizeSoundSettings()}
+// Canonicalize existing preferences once, without creating a new preference for guests.
+if(savedSounds!==null&&savedSounds!==JSON.stringify(soundSettings))writePreference('sounds',JSON.stringify(soundSettings));
 function updateSounds(){
  $('soundScheme').value=soundSettings.scheme;$('soundVolume').value=String(Math.round(soundSettings.volume*100));
- $('soundVolume').setAttribute('aria-valuetext',$('soundVolume').value+'%');sounds.configure(soundSettings);for(const id of ['previewSent','previewReceived','previewNotification','previewCallIncoming','previewCallOutgoing','previewCallConnecting','previewCallBusy','previewCallEnd'])$(id).disabled=soundSettings.scheme==='off'||soundSettings.volume===0;
+ $('soundVolume').setAttribute('aria-valuetext',$('soundVolume').value+'%');
+ for(const select of document.querySelectorAll('[data-sound-event]')){
+  const event=select.dataset.soundEvent,ids=[...Object.keys(SOUND_OPTIONS[event]),'off'];
+  if([...select.options].map(o=>o.value).join()!==ids.join()){select.replaceChildren();for(const id of ids){const option=document.createElement('option');option.value=id;select.append(option)}}
+  for(const option of select.options){const label=t(soundOptionLabel(event,option.value));if(option.textContent!==label)option.textContent=label;}
+  select.value=soundSettings.choices[event];
+ }
+ for(const button of document.querySelectorAll('[data-preview-event]'))button.disabled=soundSettings.choices[button.dataset.previewEvent]==='off'||soundSettings.volume===0;
+ sounds.configure(soundSettings);
 }
 updateSounds();
-$('soundScheme').addEventListener('change',()=>{soundSettings=normalizeSoundSettings({...soundSettings,scheme:$('soundScheme').value});updateSounds();writePreference('sounds',JSON.stringify(soundSettings));$('soundStatus').textContent=t('設定已儲存')});
+function saveSoundSettings(){updateSounds();writePreference('sounds',JSON.stringify(soundSettings));$('soundStatus').textContent=t('設定已儲存')}
+$('soundScheme').addEventListener('change',()=>{const scheme=$('soundScheme').value;if(scheme==='custom')return;soundSettings=normalizeSoundSettings({scheme,volume:soundSettings.volume,choices:soundPreset(scheme)});saveSoundSettings()});
+for(const select of document.querySelectorAll('[data-sound-event]'))select.addEventListener('change',()=>{
+ soundSettings=normalizeSoundSettings({...soundSettings,choices:{...soundSettings.choices,[select.dataset.soundEvent]:select.value}});saveSoundSettings();
+});
 $('soundVolume').addEventListener('input',()=>{soundSettings=normalizeSoundSettings({...soundSettings,volume:Number($('soundVolume').value)/100});updateSounds();writePreference('sounds',JSON.stringify(soundSettings));});
-for(const [id,event] of [['previewSent','sent'],['previewReceived','received'],['previewNotification','notification'],['previewCallIncoming','call_incoming'],['previewCallOutgoing','call_outgoing'],['previewCallConnecting','call_connecting'],['previewCallBusy','call_busy'],['previewCallEnd','call_end']])$(id).addEventListener('click',async()=>{$('soundStatus').textContent='';if(!await sounds.play(event,{preview:true}))$('soundStatus').textContent=t('播放音效失敗。請確認瀏覽器沒有阻擋音訊。')});
+for(const button of document.querySelectorAll('[data-preview-event]'))button.addEventListener('click',async()=>{$('soundStatus').textContent='';if(!await sounds.play(button.dataset.previewEvent,{preview:true}))$('soundStatus').textContent=t('播放音效失敗。請確認瀏覽器沒有阻擋音訊。')});
 // Browser permission is requested only when the user explicitly checks this control.
 const browserNotifications=createBrowserNotifications();
 const enableNotificationControl=$('browserNotificationEnabled'),testNotificationControl=$('testBrowserNotification');
@@ -147,7 +161,7 @@ const chatSeparator=()=>getLocale().startsWith('zh')?'，':', ';
 const dialogTitle=d=>[dialogName(d),...dialogBadges(d,t,{includeUnread:false})].filter(Boolean).join(chatSeparator());
 function refreshLocaleUI(){
  applyStaticLocale();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();
- $('langPackStatus').textContent=t('本機語言包');$('soundStatus').textContent='';renderNotificationSettings(notificationStatusKey);
+ $('langPackStatus').textContent=t('本機語言包');$('soundStatus').textContent='';renderNotificationSettings(notificationStatusKey);updateSounds();
  $('logout').textContent=t(adapter?.demo?'離開示範':'登出 Telegram');
  $('send').textContent=t(editId?'儲存編輯':'傳送');
  if(adapter?.demo)$('account').textContent=t(adapter.account);renderSettingsAccount();renderSettingsFolders();
@@ -183,7 +197,7 @@ function renderBackupButtons(){
  for(const id of ['backupSettings','restoreSettings'])$(id).disabled=settingsTransferBusy||!adapter?.backupSettings;
 }
 const backupStatus=(key,vars)=>{$('settingsBackupStatus').textContent=t(key,vars)};
-function portableSettings(){return {language:languagePreference,layout:layoutPreference,sounds:{scheme:soundSettings.scheme,volume:soundSettings.volume}}}
+function portableSettings(){return {language:languagePreference,layout:layoutPreference,sounds:{volume:soundSettings.volume,choices:{...soundSettings.choices}}}}
 function applyPortable(settings){
  // Change actual controls, preserving the session and permission selections.
  language.value=settings.language;language.dispatchEvent(new Event('change'));

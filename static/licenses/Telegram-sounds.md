@@ -26,3 +26,48 @@ Unmodified functional call signaling effects from Telegram Desktop's GPL-covered
 | [call_end.mp3](https://github.com/telegramdesktop/tdesktop/blob/be80088b699f1e9e3f1a1c1f9cc7302d97978441/Telegram/Resources/sounds/call_end.mp3) | 177373e77736d03b8e40b8377e608d4beb523027 |
 
 The minimal scheme reuses x32gram's existing non-musical single-tone assets; incoming/outgoing are the same samples with silence padding for a gentle repeating interval; connect is the unchanged send cue; busy/end are retimed existing samples. No new music, generated soundtrack, or external audio service.
+
+## Android call effects (alpha 13)
+
+Original non-musical functional signaling assets from [Telegram Android raw resources](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/res/raw), same pinned GPL source revision and license as the earlier Android message effects.
+
+| File | Git blob SHA |
+| --- | --- |
+| voip_ringback.mp3 | a92325ba31bc1c0ca3c3abcc7a7e62e6f841fc89 |
+| voip_connecting.mp3 | fc425bab97663f579a8274758bb5a7a580441b70 |
+| voip_busy.mp3 | 1d6741e5eaedb322bec4b7c17fe39114db6b6aa3 |
+| voip_failed.mp3 | 3b596dbcb1483fb0b002510c46e117b18a5467b7 |
+
+Android voip_end.mp3 has exactly the same Git blob as voip_busy.mp3, so both events reference the same unmodified asset. [VoIPService.java](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java) uses system ringtone for inbound calls and plays the bundled connecting and ringback effects in loops; busy repeats for 1500 ms, end and failure play once. [NotificationsController.java](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/messenger/NotificationsController.java) uses bundled sound_in/sound_out for in-chat effects but OS notification sound for default background notification. No OS ringtone/notification is represented as an Android-bundled asset here. Telegram Desktop uses call_end for call failure as well as hangup; x32gram mirrors that mapping in its default fallback. The earlier minimal assets are now displayed as x32gram sounds (canonical preference ID x32; legacy minimal remains a migration alias).
+
+## Cross-client deduplicated functional effects (alpha 13)
+
+The [official Telegram Apps source/license listing](https://telegram.org/apps) identifies Telegram iOS as GPL v2 or later, Web A/K as GPL v3, Telegram X as GPL v3, and Unigram as GPL v3 or later. The repository includes GPLv2 and GPLv3 texts. All files below are original short functional UI or call signals from pinned open-source clients, with matching Git blob hashes. OS-provided sounds and unverified ringtone/music-like assets are not distributed.
+
+| Local file | Pinned source | Git blob SHA |
+| --- | --- | --- |
+| sounds/webk/message_sent.mp3 | [morethanwords/tweb/message_sent.mp3](https://github.com/morethanwords/tweb/blob/e37907d1a27e39f07743571e68fbf13aa803f7c7/public/assets/audio/message_sent.mp3) | bce573dcbc38648bcf5298dd971ee307ae975caf |
+| sounds/webk/notification.mp3 | [morethanwords/tweb/notification.mp3](https://github.com/morethanwords/tweb/blob/e37907d1a27e39f07743571e68fbf13aa803f7c7/public/assets/audio/notification.mp3) | 0a9f875f20565807ee8258b7bd3ace34aa39230a |
+| sounds/unigram/received.mp3 | [UnigramDev/Unigram/received.mp3](https://github.com/UnigramDev/Unigram/blob/eefe739e7dd05d3cc7eedad0ed78b52fdbb844c1/Telegram/Assets/Audio/received.mp3) | 21b6cd94acbec04f62489b7b38d6d93febc51d09 |
+| sounds/tgx/voip_busy.mp3 | [TGX-Android/Telegram-X/voip_busy.mp3](https://github.com/TGX-Android/Telegram-X/blob/ec7971cf821afc81822eb6e1bfb8d2e668f44e8a/app/src/main/res/raw/voip_busy.mp3) | f4e4efb8e1ec81fb216a4f9e55e447878be19606 |
+| sounds/tgx/voip_end.mp3 | [TGX-Android/Telegram-X/voip_end.mp3](https://github.com/TGX-Android/Telegram-X/blob/ec7971cf821afc81822eb6e1bfb8d2e668f44e8a/app/src/main/res/raw/voip_end.mp3) | b593d14693cfa261885d59291622335eb42ef5ee |
+| sounds/tgx/voip_fail.mp3 | [TGX-Android/Telegram-X/voip_fail.mp3](https://github.com/TGX-Android/Telegram-X/blob/ec7971cf821afc81822eb6e1bfb8d2e668f44e8a/app/src/main/res/raw/voip_fail.mp3) | 16998a34f5612b764a553b11075c81a080bb122f |
+| sounds/tgx/voip_ringback.mp3 | [TGX-Android/Telegram-X/voip_ringback.mp3](https://github.com/TGX-Android/Telegram-X/blob/ec7971cf821afc81822eb6e1bfb8d2e668f44e8a/app/src/main/res/raw/voip_ringback.mp3) | e9e5e5672b06f410215081a9924fa39a5f5b1e5d |
+| sounds/ios/MessageSent.mp3 | [TelegramMessenger/Telegram-iOS/MessageSent.mp3](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/TelegramUI/Sounds/MessageSent.mp3) | 0a25e8bf23b12bc1a99403b38e4672c9d9d2d2b7 |
+| sounds/ios/notification.mp3 | [TelegramMessenger/Telegram-iOS/notification.mp3](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/TelegramUI/Sounds/notification.mp3) | 46480d6da1d579e7f31e4dee35174783f19b2321 |
+| sounds/ios/voip_busy.mp3 | [TelegramMessenger/Telegram-iOS/voip_busy.mp3](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/Telegram-iOS/Resources/voip_busy.mp3) | 08f9897a254499f5e032839967459c0f9dd4deca |
+| sounds/ios/voip_end.mp3 | [TelegramMessenger/Telegram-iOS/voip_end.mp3](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/Telegram-iOS/Resources/voip_end.mp3) | 2bf50b2f2263b010f2f405454e56a74181e38a21 |
+| sounds/ios/voip_fail.mp3 | [TelegramMessenger/Telegram-iOS/voip_fail.mp3](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/Telegram-iOS/Resources/voip_fail.mp3) | fc87e864a04e79d82eeb01aa33e7831aea317189 |
+| sounds/ios/voip_ringback.mp3 | [TelegramMessenger/Telegram-iOS/voip_ringback.mp3](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/Telegram-iOS/Resources/voip_ringback.mp3) | ff955a38a65d0d31dcca23820764fc9ea6a3329f |
+
+
+Byte-identical equivalents (no duplicate selectable variants for the same event):
+
+- Android and Telegram X in-chat send/receive use the same WAVs.
+- Web K and Unigram sent share the Web K MP3; Web A and Web K notification share the Web K notification MP3.
+- Desktop, Web A and Web K five one-to-one call cues have identical blobs. Unigram incoming also matches Desktop.
+- Android/Unigram busy and end share the same tiny file; ringback and failed are also identical between those clients. Web K voip_failed matches the Android failed file.
+- Android, iOS, Telegram X, Unigram and Web K also have the exact same voip_connecting file. Web K additionally carries the distinct Desktop call_connect file; both variants remain available by their canonical IDs.
+- iOS and Telegram X provide distinct ringback, busy, ending and failure cues. iOS in-app notification and sent are separate from other clients. Telegram X telegram_call.ogg is a separate ringtone, not verified as a non-musical signal, so it is not bundled here. Group calls and recording cues are outside the current implemented event set.
+
+Source usage: [Web A calls.ts](https://github.com/Ajaxy/telegram-tt/blob/ebbfd41d2f0836ab7667e011b20dcf4677ccf523/src/global/actions/ui/calls.ts), [Web K audio assets](https://github.com/morethanwords/tweb/tree/e37907d1a27e39f07743571e68fbf13aa803f7c7/public/assets/audio), [Unigram SoundEffects.cs](https://github.com/UnigramDev/Unigram/blob/eefe739e7dd05d3cc7eedad0ed78b52fdbb844c1/Telegram/Common/SoundEffects.cs), [Telegram X TGCallService.java](https://github.com/TGX-Android/Telegram-X/blob/ec7971cf821afc81822eb6e1bfb8d2e668f44e8a/app/src/main/java/org/thunderdog/challegram/service/TGCallService.java), [iOS ServiceSoundManager.swift](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/TelegramUI/Sources/ServiceSoundManager.swift), [iOS PresentationCallToneData.swift](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/TelegramCallsUI/Sources/PresentationCallToneData.swift).

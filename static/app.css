@@ -41,3 +41,5 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #voiceRecorderSection{border-top:1px solid var(--border);margin:.75rem 0;padding-top:.5rem;min-width:0}#voiceRecorderSection h3{font-size:1rem;margin:.2rem 0}#voicePreview{width:100%;max-width:28rem;margin:.5rem 0}#voiceStatus:empty{margin:0}
 
 #voicePlayback{width:100%;max-width:28rem}#voicePlaybackPanel{border-top:1px solid var(--border);padding:.5rem 0;margin:.5rem 0}
+
+.soundChoice{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(10rem,1fr) auto;gap:.5rem;align-items:center;margin:.5rem 0}.soundChoice label{margin:0}.soundChoice select,.soundChoice button{width:100%;min-width:0;margin:0}@media(max-width:650px){.soundChoice{grid-template-columns:1fr 1fr}.soundChoice label{grid-column:1/-1}}
