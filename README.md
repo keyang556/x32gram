@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 16
+# x32gram — 0.1.0 alpha 17
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -200,3 +200,9 @@ Live exports use Telegram's [Takeout API](https://core.telegram.org/api/takeout)
 Removed repeated `aria-keyshortcuts` announcements from focusable controls, and moved repetitive navigation/composer/recording/call instructions out of the main workflow into Keyboard help. All actual shortcuts, native message heading/list semantics, names, state, dialog descriptions and validation remain. This reduces shortcut speech in browse and focus modes without disabling keyboard commands. Physical NVDA speech behavior still needs user verification.
 
 繁體中文：取消反覆朗讀方向鍵及其他快捷鍵的 ARIA 屬性，操作教學集中在鍵盤操作說明；所有快捷鍵功能、訊息內容、三級標題與重要狀態仍保留。
+
+## Alpha 17: recipient-aware composer
+
+The native composer label follows LINE MR and the author's [UnigramPlus fork 6.1.8beta1](https://github.com/keyang556/UnigramPlus/tree/6.1.8): Message to {chat}, Reply to {author}, or Editing, Message to {chat}. Reply names the original author rather than the group; the original text remains a separate preview rather than part of the name. The label updates when the conversation or mode changes, including restored drafts and locale changes, without changing the entered text.
+
+繁體中文：訊息輸入框名稱會依聊天室顯示「傳訊息給 XXX」，回覆顯示「回覆 XXX」，編輯也有獨立狀態；原訊息保留於另外的預覽。

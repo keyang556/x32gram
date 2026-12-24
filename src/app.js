@@ -1,3 +1,4 @@
+import {composerFieldName} from './composer-name.mjs';
 import {createPinUI} from './message-pin-ui.mjs';
 import {pinScopes} from './message-pin.mjs';
 import {createChatSearchUI} from './chat-search-ui.mjs';
@@ -127,7 +128,7 @@ function updateAppConfigStatus(){ $('appConfigStatus').textContent=t(deploymentC
 }
 restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
-let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
+let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
 let typingTimer=null,typingChat=null;
 const deletedCurrentIds=new Set();
@@ -186,8 +187,7 @@ function refreshLocaleUI(){
  if(adapter?.demo)$('account').textContent=t(adapter.account);renderSettingsAccount();renderSettingsFolders();
  $('conversationTitle').textContent=current?dialogTitle(currentChat()):t('請選擇聊天');
  if(adapter){renderChats();if(current)renderHistory();}callUi.render();updateSendAvailability();
- if(replyTo){const m=history.find(x=>x.id===replyTo);if(m)$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});}
- else if(editId)$('replyInfo').textContent=t('編輯自己的訊息');
+ refreshComposerName();refreshReplyPreview();
  for(const id of ['apiId','apiHash','phone','messageText','attachment'])if($(id).dataset.errorKey)$(id+'Error').textContent=t($(id).dataset.errorKey);
 }
 async function syncOfficialLanguage(){
@@ -271,7 +271,22 @@ $('settingsSyncFolders').addEventListener('click',async()=>{if(!adapter)return;t
 $('settingsOpenCall').addEventListener('click',()=>{settingsUi.close({returnFocus:false});$('callStatus').focus()});
 $('demoIncomingCall').addEventListener('click',()=>{settingsUi.close({returnFocus:false});queueMicrotask(()=>{if(!$('callPanel').hidden)$('callStatus').focus()})},{capture:true});
 
+// Only change the native label when its semantic name actually changes.
+// Keep a reply's author snapshot if a historical search replaces the window;
+// the label must not inadvertently change to the current chat's name.
+function refreshComposerName(){
+ const chat=currentChat(),target=replyTo?(history.find(m=>m.id===replyTo)||replyTarget):null;
+ const sender=target?.out?t('我'):target?.sender&&target.sender!=='未知傳送者'?target.sender:'';
+ const value=composerFieldName({chatName:current&&chat?dialogName(chat):'',replying:!!replyTo,replySender:sender,editing:!!editId},t);
+ const label=$('messageTextLabel');if(label.textContent!==value)label.textContent=value;
+}
+function refreshReplyPreview(){
+ const target=replyTo?(history.find(m=>m.id===replyTo)||replyTarget):null;
+ const value=replyTo?t('原始訊息：{text}',{text:target?.text||target?.file?.name||t('訊息')}):editId?t('編輯自己的訊息'):'';
+ $('replyInfo').hidden=!value;if($('replyInfo').textContent!==value)$('replyInfo').textContent=value;
+}
 function updateSendAvailability(){
+ refreshComposerName();
  const file=$('attachment').files[0];
  $('send').disabled=!canSubmitMessage({text:$('messageText').value,file,editing:!!editId,busy:busy||voiceCaptureActive(),ready:!!adapter&&!!current&&!$('conversationControls').hidden});
  $('removeAttachment').hidden=!file;$('removeAttachment').disabled=busy;
@@ -332,7 +347,7 @@ function movement(container,e,onSelect,other){
  other?.(e,b);
 }
 function renderChats(){
- callUi.render();
+ refreshComposerName();callUi.render();
  if(current){const title=dialogTitle(currentChat());if($('conversationTitle').textContent!==title)$('conversationTitle').textContent=title;}
  const f=$('filter').value.toLowerCase().trim(), list=$('chatList');
  const filtered=dialogs.filter(d=>dialogName(d).toLowerCase().includes(f));
@@ -558,13 +573,14 @@ async function openSaved(){
  }catch(e){fail(e)}
 }
 const drafts=new Map();
-function saveDraft(){if(current)drafts.set(current,{text:$('messageText').value,replyTo,editId});}
+function saveDraft(){if(current)drafts.set(current,{text:$('messageText').value,replyTo,replyTarget,editId});}
 function restoreDraft(){
  const d=drafts.get(current);if(!d)return;$('messageText').value=d.text;
- if(d.editId&&history.some(m=>m.id===d.editId&&m.out)){editId=d.editId;$('send').textContent=t('儲存編輯');$('replyInfo').hidden=false;$('replyInfo').textContent=t('編輯自己的訊息');$('cancelReply').hidden=false}
- else if(d.replyTo){const m=history.find(m=>m.id===d.replyTo);if(m){replyTo=m.id;$('replyInfo').hidden=false;$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});$('cancelReply').hidden=false}}
+ if(d.editId&&history.some(m=>m.id===d.editId&&m.out)){editId=d.editId;$('send').textContent=t('儲存編輯');$('cancelReply').hidden=false}
+ else if(d.replyTo){const m=history.find(m=>m.id===d.replyTo)||d.replyTarget;if(m?.id===d.replyTo&&!deletedCurrentIds.has(m.id)){replyTo=m.id;replyTarget=m;$('cancelReply').hidden=false}}
+ refreshReplyPreview();refreshComposerName();
 }
-function clearReply(){replyTo=null;editId=null;$('replyInfo').hidden=true;$('replyInfo').textContent='';$('cancelReply').hidden=true;$('send').textContent=t('傳送');refreshVoiceControls()}
+function clearReply(){replyTo=null;replyTarget=null;editId=null;refreshReplyPreview();$('cancelReply').hidden=true;$('send').textContent=t('傳送');refreshVoiceControls()}
 function merge(list){history=mergeMessageWindow(history,withoutDeleted(list),historyWindowEnd)}
 function setHistoryWindow(end=null){historyWindowEnd=end;$('historyWindowNotice').hidden=end===null;}
 async function jumpToOriginal(message){
@@ -848,9 +864,9 @@ function applyCurrentDeletion(ids){
  for(const mid of ids){
   deletedCurrentIds.add(mid);
   if(deletedCurrentIds.size>512)deletedCurrentIds.delete(deletedCurrentIds.values().next().value);
+  if(replyTo===mid||editId===mid)clearReply();
   if(!history.some(m=>m.id===mid))continue;
   const result=afterDeletion(history,mid,selectedMessage);history=result.remaining;selectedMessage=result.selected;changed=true;
-  if(replyTo===mid||editId===mid)clearReply();
   if(voicePlaybackOpener?.closest('#history li')?.querySelector('.message-focus')?.dataset.id===String(mid))stopVoicePlayback();
  }
  if(changed){renderHistory();if(focused&&!history.length&&!document.querySelector('dialog[open]'))focusCompose();}
@@ -927,8 +943,8 @@ function showActions(opener){
  const m=findMsg();if(!m||$('actionsDialog').open)return;
  const id=current;actionOpener=opener;$('actionSummary').textContent=msgLabel(m);const buttons=$('actionButtons');buttons.replaceChildren();
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
- action('回覆',()=>{editId=null;replyTo=m.id;$('replyInfo').hidden=false;$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});$('cancelReply').hidden=false;focusCompose()});
- if(m.out&&m.text)action('編輯',()=>{replyTo=null;editId=m.id;$('messageText').value=m.text;$('replyInfo').hidden=false;$('replyInfo').textContent=t('編輯自己的訊息');$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
+ action('回覆',()=>{editId=null;replyTo=m.id;replyTarget=m;refreshReplyPreview();$('cancelReply').hidden=false;focusCompose()});
+ if(m.out&&m.text)action('編輯',()=>{replyTo=null;replyTarget=null;editId=m.id;$('messageText').value=m.text;refreshReplyPreview();$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
  if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
  if(canForwardMessage(m,currentChat())&&adapter.forwardMessage)action('轉傳',()=>showForwardPicker(id,m));
  if(!m.restricted&&m.text)action('複製文字',async()=>{await navigator.clipboard.writeText(m.text);say('已複製')});

@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 16</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 17</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
@@ -62,7 +62,7 @@
 <section id="voicePlaybackPanel" aria-labelledby="voicePlaybackTitle" hidden><h3 id="voicePlaybackTitle">語音訊息播放器</h3><p id="voicePlaybackStatus" role="status"></p><audio id="voicePlayback" controls preload="metadata" aria-label="語音訊息播放器"></audio><button type="button" id="closeVoicePlayback">關閉語音訊息播放器</button></section>
 <section id="sponsors" aria-label="贊助訊息" hidden></section>
 <form id="composer"><p id="replyInfo" hidden></p><button id="cancelReply" type="button" hidden>取消回覆或編輯</button>
-<label for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="replyInfo messageTextError"></textarea>
+<label id="messageTextLabel" for="messageText">輸入訊息</label><textarea id="messageText" rows="3" aria-describedby="messageTextError"></textarea>
 
 <p id="messageTextError" class="fieldError"></p><label for="attachment">選擇附件（選填）</label><input id="attachment" type="file" aria-describedby="uploadLimit attachmentError"><button type="button" id="removeAttachment" hidden>移除選取的附件</button><p id="uploadLimit"></p><p id="attachmentError" class="fieldError"></p>
 <div id="transferWrap" hidden><label for="transfer">傳輸進度</label><progress id="transfer" max="100"></progress><span id="transferText" aria-hidden="true"></span> <button type="button" id="cancelTransfer">取消傳輸</button></div>

@@ -116,3 +116,7 @@ Integrated alpha 15: 122 Node tests passed; webpack production build succeeded. 
 ## Alpha 16 review (2026-12-24)
 
 Removed shortcut metadata from all controls (`aria-keyshortcuts`), removed repeated shortcut descriptions from the chat/history lists and composer/recording controls, and collected shortcut instructions in the Help dialog. Kept validation and security descriptions, accessible names, headings, roles, state and every keyboard handler. Chromium's accessibility tree showed message name/metadata without shortcut properties; Delete and Up still worked and Help retained shortcut guidance. Chromium and Linux headless WebKit demo at desktop and narrow mobile widths passed, with zero tagged axe violations on the main conversation. 123 Node tests passed. NVDA's actual browse/focus-mode speech remains to be verified.
+
+## Alpha 17 review (2026-12-24)
+
+Compared the author's UnigramPlus fork 6.1.8 commit 890c4497f63f32cf9bf59a6ef51f84d33908f62e, including _message_field_name and its reply-author tests. The composer has one native label; original content remains visible separately, and error association is retained. Chromium's accessibility tree had the exact reply-author label without chat name or quote. Both Chromium and Linux headless WebKit verified Traditional Chinese normal/reply/edit labels, cancellation, chat switching and draft restoration at desktop and narrow mobile sizes. 124 Node tests passed, axe tagged checks reported zero violations in the demo workflow. Physical NVDA/TalkBack not tested.
