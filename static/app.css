@@ -6,10 +6,10 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #realLogin{margin-top:1.25rem;border-top:1px solid var(--border);padding-top:.8rem}select{font:inherit;max-width:100%;width:100%;min-height:2.75rem;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:.4rem;padding:.55rem .7rem}select:focus-visible{outline:3px solid var(--focus);outline-offset:3px}.phoneRow{display:flex;gap:.5rem;align-items:center}.phoneRow span{font-weight:700;flex:none}.phoneRow input{min-width:0;flex:1}#apiSettings{margin-bottom:1rem}
 #history li{display:block;margin:.25rem .35rem;padding:.65rem .8rem;border:1px solid var(--border);border-radius:.45rem;white-space:pre-wrap;overflow-wrap:anywhere;cursor:default;text-align:start;background:var(--panel);color:var(--text);min-height:2.75rem}
 #history li.is-current{background:var(--active);border:2px solid var(--accent)}
-#history h3:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-@media(forced-colors:active){#history li.is-current{border:3px solid Highlight}#history h3:focus-visible,select:focus-visible{outline:3px solid Highlight}}
+#history h3:focus-visible,#history h4:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+@media(forced-colors:active){#history li.is-current{border:3px solid Highlight}#history h3:focus-visible,#history h4:focus-visible,select:focus-visible{outline:3px solid Highlight}}
 
-#history h3{font:inherit;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .4rem;padding:.25rem;}#history li button{width:auto;max-width:100%;display:block;}
+#history h3,#history h4.message-focus{font:inherit;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .4rem;padding:.25rem;}#history li button{width:auto;max-width:100%;display:block;}
 
 .languagePref{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.languagePref label{margin:0}.languagePref select{width:auto;max-width:100%}#preferences{border:1px solid var(--border);border-radius:.5rem;padding:.4rem .75rem;margin:0 0 1rem;background:var(--panel)}#preferences select,#preferences input{max-width:28rem}#soundVolume{padding:.3rem 0;accent-color:var(--accent);min-height:2.75rem}.soundPreviews{margin:.5rem 0}#soundStatus:empty{margin:0}
 
@@ -47,3 +47,5 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #linkReviewDialog dd{margin:.2rem 0 .8rem;overflow-wrap:anywhere;white-space:pre-wrap}#linkReviewDialog dt{font-weight:600}.linkReviewWarnings{color:var(--err);font-weight:600}.confirmLink{display:inline-flex;align-items:center;padding:.55rem .7rem;border:1px solid var(--border);border-radius:.4rem;min-height:2.75rem;overflow-wrap:anywhere}
 
 .export-options{min-width:0;border:0;padding:0}.export-options fieldset{min-width:0;border:1px solid var(--border);border-radius:.4rem;padding:.5rem .75rem}.export-options label:has(input[type=checkbox]){display:flex;gap:.55rem;align-items:center;min-height:2.75rem}.export-options input[type=checkbox]{width:1.2rem;height:1.2rem;flex:none;margin:0}#chatExportProgress{max-width:100%}#chatExportClose{margin-top:.75rem}
+
+#history li.message-section-divider{background:var(--bg);border:0;border-block-end:1px solid var(--border);min-height:0;text-align:center;padding:.35rem .7rem}#history li.message-section-divider h3{font-weight:650;margin:0;color:var(--text)}

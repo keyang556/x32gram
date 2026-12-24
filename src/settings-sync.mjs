@@ -1,3 +1,4 @@
+import {CHAT_ENTRY_CHOICES} from './chat-entry.mjs';
 import {SOUND_EVENTS,SOUND_ID_PATTERN,resolveSoundChoice,canonicalSoundId} from './sounds.mjs';
 // A portable settings backup deliberately excludes account/session material,
 // notification permissions, microphone/call opt-ins, messages and device data.
@@ -16,20 +17,21 @@ function exactKeys(value,keys){
  return actual.length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 }
 export function validateSettings(value,version){
- if(!exactKeys(value,['language','layout','sounds'])||
+ const hasEntry=!!value&&Object.hasOwn(value,'entryFocus');
+ if(!exactKeys(value,hasEntry?['language','layout','entryFocus','sounds']:['language','layout','sounds'])||(hasEntry?![undefined,3].includes(version)||!CHAT_ENTRY_CHOICES.includes(value.entryFocus):version===3)||
     !languages.has(value.language)||!layouts.has(value.layout)||
     !Number.isFinite(value.sounds?.volume)||value.sounds.volume<0||value.sounds.volume>1)throw invalid();
- const root={language:value.language,layout:value.layout};
- if((version===undefined||version===1)&&exactKeys(value.sounds,['scheme','volume'])&&typeof value.sounds.scheme==='string'&&SOUND_ID_PATTERN.test(value.sounds.scheme)){
+ const root={language:value.language,layout:value.layout,...(hasEntry?{entryFocus:value.entryFocus}:{})};
+ if(!hasEntry&&(version===undefined||version===1)&&exactKeys(value.sounds,['scheme','volume'])&&typeof value.sounds.scheme==='string'&&SOUND_ID_PATTERN.test(value.sounds.scheme)){
   return {...root,sounds:{scheme:schemes.has(value.sounds.scheme)?value.sounds.scheme:canonicalSoundId(value.sounds.scheme)==='x32'?'minimal':'telegram',volume:value.sounds.volume}};
  }
- if((version===undefined||version===2)&&exactKeys(value.sounds,['choices','volume'])&&value.sounds.choices&&typeof value.sounds.choices==='object'&&!Array.isArray(value.sounds.choices)&&Object.keys(value.sounds.choices).every(e=>SOUND_EVENTS.includes(e)&&typeof value.sounds.choices[e]==='string'&&SOUND_ID_PATTERN.test(value.sounds.choices[e]))){
+ if((version===undefined||version===2||version===3)&&exactKeys(value.sounds,['choices','volume'])&&value.sounds.choices&&typeof value.sounds.choices==='object'&&!Array.isArray(value.sounds.choices)&&Object.keys(value.sounds.choices).every(e=>SOUND_EVENTS.includes(e)&&typeof value.sounds.choices[e]==='string'&&SOUND_ID_PATTERN.test(value.sounds.choices[e]))){
   return {...root,sounds:{volume:value.sounds.volume,choices:Object.fromEntries(SOUND_EVENTS.map(e=>[e,resolveSoundChoice(e,Object.hasOwn(value.sounds.choices,e)?value.sounds.choices[e]:undefined)]))}};
  }
  throw invalid();
 }
 export function encodeSettings(value){
- const settings=validateSettings(value),version=settings.sounds.choices?2:1;
+ const settings=validateSettings(value),version=settings.entryFocus?3:settings.sounds.choices?2:1;
  return new TextEncoder().encode(JSON.stringify({format:FORMAT,version,settings},null,2)+'\n');
 }
 function checkedBytes(value){
@@ -40,7 +42,7 @@ function checkedBytes(value){
 export function decodeSettings(value){
  try{
   const bytes=checkedBytes(value),doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-  if(!exactKeys(doc,['format','version','settings'])||doc.format!==FORMAT||![1,2].includes(doc.version))throw invalid();
+  if(!exactKeys(doc,['format','version','settings'])||doc.format!==FORMAT||![1,2,3].includes(doc.version))throw invalid();
   return validateSettings(doc.settings,doc.version);
  }catch{throw invalid()}
 }

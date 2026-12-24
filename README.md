@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 17
+# x32gram — 0.1.0 alpha 18
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -25,7 +25,7 @@ For your own independent deployment, obtain your own application API ID and hash
 - Chat list: Up/Down, Home/End, Enter or Right.
 - Message list: chronological older to newer. Up/Down moves **exactly one message**; Home/End and PageUp/PageDown jump; focus remains on the same message ID when older or new messages are added. Enter, Shift+F10 or context menu opens actions. Left returns to chats; Right or Escape enters composer.
 - Composer: Escape returns to the selected message. Ctrl+Enter sends; Enter inserts a line break; composition events do not submit.
-- Chat list has a single tab stop; message history uses native level-3 headings. On desktop, only the selected message and its independent download, link, original-message and final options controls participate in sequential keyboard focus. Arrow keys change the selected message; Tab leaves the list after its selected row controls. On mobile, all messages and their relevant independent controls remain accessible by swipe. NVDA browse mode can navigate headings with H or 3. Each heading exposes sender where relevant, reply recipient, current text/file, original message, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
+- Chat list has a single tab stop; message history uses level-three section headings and native level-four desktop message headings. On desktop, only the selected message and its independent download, link, original-message and final options controls participate in sequential keyboard focus. Arrow keys change the selected message; Tab leaves the list after its selected row controls. On mobile, all messages and their relevant independent controls remain accessible by swipe. NVDA browse mode can use 3 for sections and unread dividers, 4 for individual messages, or H for any heading. Each heading exposes sender where relevant, reply recipient, current text/file, original message, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
 - NVDA in focus mode should pass arrow keys to the page; use NVDA+Space if the browser's virtual cursor intercepts them. Manual NVDA / Narrator / TalkBack tests are still required.
 - No focus stealing on incoming messages; status text, visible focus styles, native modal restoration. Contrast checked against stated palette; not a WCAG certification.
 
@@ -206,3 +206,10 @@ Removed repeated `aria-keyshortcuts` announcements from focusable controls, and 
 The native composer label follows LINE MR and the author's [UnigramPlus fork 6.1.8beta1](https://github.com/keyang556/UnigramPlus/tree/6.1.8): Message to {chat}, Reply to {author}, or Editing, Message to {chat}. Reply names the original author rather than the group; the original text remains a separate preview rather than part of the name. The label updates when the conversation or mode changes, including restored drafts and locale changes, without changing the entered text.
 
 繁體中文：訊息輸入框名稱會依聊天室顯示「傳訊息給 XXX」，回覆顯示「回覆 XXX」，編輯也有獨立狀態；原訊息保留於另外的預覽。
+
+## Alpha 18: configurable chat-entry focus and heading structure
+
+- General Settings → Focus when opening a chat: Unread message divider (default), Last message, or Message input. No unread messages falls back to the last message; an empty chat focuses the composer. Unread boundaries use the pre-read count/watermark and remain stable when the chat's existing read acknowledgement runs. Entry may fetch at most two additional history pages; a partial backlog is explicitly labelled, and earlier messages can be loaded normally.
+- Desktop message history now has native H3 section/divider headings and H4 individual message headings. Use NVDA 3 for dividers and 4 for messages. Arrow keys from the divider move to adjacent messages; ordinary message navigation still advances one message. Mobile keeps single message buttons. Ordinary quoted replies remain part of the message, not a new H5. Google Chat's [official screen-reader documentation](https://support.google.com/chat/answer/7652236?hl=en) describes thread counts and navigation, not an H5 contract.
+- The portable settings format v3 includes entry focus; v1/v2 remain importable and do not overwrite this new preference.
+- 繁體中文：一般設定可選擇進入聊天室時預設焦點，未讀分隔為預設；也可選最後訊息或訊息編輯區。H3 為訊息分段／未讀分隔，H4 為桌面個別訊息。未讀過多時明確標示目前還有較早未讀尚未載入。

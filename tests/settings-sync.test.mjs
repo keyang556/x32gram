@@ -113,3 +113,13 @@ test('V2 preserves event-specific x32, Android, Desktop and Off; v1 still readab
  assert.deepEqual(decodeSettings(data),v2);assert.deepEqual(decodeSettings(encoded),settings);
  for(const invalid of [{...v2.sounds.choices,foreign:'x32'},{...v2.sounds.choices,call_busy:['android']}])assert.throws(()=>encodeSettings({...v2,sounds:{volume:1,choices:invalid}}));
 });
+
+test('v3 preserves entry-focus preference while v1/v2 remain accepted',()=>{
+ const v3={language:'en',layout:'desktop',entryFocus:'composer',sounds:{choices:{},volume:.45}};
+ const doc=JSON.parse(new TextDecoder().decode(encodeSettings(v3)));assert.equal(doc.version,3);
+ assert.equal(decodeSettings(encodeSettings(v3)).entryFocus,'composer');
+ assert.throws(()=>encodeSettings({...v3,entryFocus:'invalid'}));
+ assert.throws(()=>decodeSettings(new TextEncoder().encode(JSON.stringify({...doc,version:2}))));
+ assert.throws(()=>encodeSettings({...settings,entryFocus:'unread'}));
+ assert.equal(decodeSettings(encoded).entryFocus,undefined);
+});
