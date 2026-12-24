@@ -1,8 +1,10 @@
+import {authorizeSession} from './remember-session.mjs';
+import {normalizeFolders,canForwardMessage,missingFolderPeerIds} from './chat-folders.mjs';
 import {messageLinks} from './message-links.mjs';
 import {Buffer} from 'buffer';
 import {accountUploadBytes,BIG_FILE_BYTES,uploadParts,writeDownload,abortIfRequested} from './file-transfers.mjs';
-import { TelegramClient, Api, utils, helpers } from 'teleproto';
-import { MemorySession } from 'teleproto/sessions';
+import { TelegramClient, Api, utils, helpers, Logger } from 'teleproto';
+import { StringSession } from 'teleproto/sessions';
 import { NewMessage, Raw } from 'teleproto/events';
 import {normalizeDialogStatus,dialogUpdatePatch,applyDialogPatch} from './dialog-status.mjs';
 const stringId=x=>x==null?'':String(x);
@@ -22,19 +24,24 @@ function normalize(m,dialog) {
   return {id:m.id,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:messageLinks(m.message,m.entities),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
-  const {apiId,apiHash,phone,langCode='en'}=credentials;
-  const client=new TelegramClient(new MemorySession(),apiId,apiHash,{connectionRetries:2,requestRetries:2,autoReconnect:true,deviceModel:'x32gram Web (experimental)',appVersion:'0.1.0',langCode,systemLangCode:langCode});
-  // No persistent login state, telemetry, or app-side server.
+  const {apiId,apiHash,phone,session,langCode='en'}=credentials;
+  const client=new TelegramClient(new StringSession(session||''),apiId,apiHash,{connectionRetries:2,requestRetries:2,autoReconnect:true,baseLogger:new Logger('none'),deviceModel:'x32gram Web (experimental)',appVersion:'0.1.0',langCode,systemLangCode:langCode});
+  // StringSession is stored only by the caller after explicit opt-in; no telemetry or app-side server.
   try {
-    await client.start({phoneNumber:()=>phone,phoneCode:(_viaApp,info)=>ask('Telegram 登入驗證碼（由 Telegram 傳送）','text'),password:()=>ask('Telegram 兩步驟驗證密碼','password'),emailAddress:()=>ask('Telegram 要求的登入電子郵件','email'),emailVerification:()=>ask('電子郵件驗證碼','text'),onError:e=>{onAuthError(e);return true}});
+    await authorizeSession(client,!!session,{phoneNumber:()=>phone,phoneCode:(_viaApp,info)=>ask('Telegram 登入驗證碼（由 Telegram 傳送）','text'),password:()=>ask('Telegram 兩步驟驗證密碼','password'),emailAddress:()=>ask('Telegram 要求的登入電子郵件','email'),emailVerification:()=>ask('電子郵件驗證碼','text'),onError:e=>{onAuthError(e);return true}});
+    const me=await client.getMe();
+    if(!me?.id)throw Error('SESSION_NOT_AUTHORIZED');
+    return await connectedAdapter(client,me);
   } catch(e) {await client.disconnect().catch(()=>{});throw e;}
-  const me=await client.getMe();
+}
+async function connectedAdapter(client,me){
   const uploadLimit=accountUploadBytes(await client._getAppConfig(),!!me?.premium);
   const selfId=String(await client.getPeerId(me));
-  const map=new Map();
+  const map=new Map(),folderInputPeers=new Map();
   const peer=id=>{const d=map.get(id);if(!d)throw Error('找不到聊天');return d.inputEntity};
-  function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,isSelf:id===selfId,name:d.name||d.title||name(d.entity),type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,...normalizeDialogStatus(d)}}
+  function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,isSelf:id===selfId,isContact:!!(d.entity?.contact||d.entity?.mutualContact),username:d.entity?.username||'',lastDate:d.message?.date instanceof Date?Math.floor(d.message.date.getTime()/1000):Number(d.message?.date||0),canPost:d.isChannel&&!d.isGroup?!!(d.entity?.creator||d.entity?.adminRights?.postMessages):!d.entity?.left&&!d.entity?.kicked&&!d.entity?.deleted,name:d.name||d.title||name(d.entity),type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,...normalizeDialogStatus(d)}}
   return {demo:false,account:name(me),uploadLimit,
+   sessionSnapshot:()=>client.session.save(),disconnect:()=>client.disconnect(),
    langpack:async(langCode,keys)=>{
     if(!Array.isArray(keys)||!keys.length)return [];
     for(const langPack of ['webk','web']){
@@ -59,6 +66,36 @@ export async function connectTelegram(credentials,ask,onAuthError) {
     await client.editPeerFolders(peer(id),archived?1:0);d.archived=archived;if(d.dialog)d.dialog.folderId=archived?1:undefined;
    },
    forwardToSaved:async(id,mid)=>client.forwardMessages(new Api.InputPeerSelf(),{messages:[mid],fromPeer:peer(id)}),
+   forwardMessage:async(id,m,targetId)=>{
+    if(!canForwardMessage(m,{restricted:map.get(id)?.entity?.noforwards}))throw Error('CHAT_FORWARDS_RESTRICTED');
+    const result=await client.forwardMessages(peer(targetId),{messages:[m.id],fromPeer:peer(id)});
+    const messages=Array.from(result||[]).filter(x=>x?.id).map(x=>normalize(x,map.get(targetId)));if(!messages.length)throw Error('FORWARD_RESULT_UNCONFIRMED');return messages;
+   },
+   folders:async()=>{
+    const result=await client.invoke(new Api.messages.GetDialogFilters());folderInputPeers.clear();
+    return normalizeFolders(result.filters,p=>{const id=String(p.className==='InputPeerSelf'?selfId:utils.getPeerId(p));folderInputPeers.set(id,p);return id;});
+   },
+   folderPeers:async(folder,loaded)=>{
+    const missing=missingFolderPeerIds(folder,loaded).filter(id=>folderInputPeers.has(id)),extra=[];
+    for(let i=0;i<missing.length;i+=50){
+     const peers=missing.slice(i,i+50).map(id=>new Api.InputDialogPeer({peer:folderInputPeers.get(id)}));
+     // A peer's permissions remain authoritative; unavailable/missing dialogs
+     // do not get fabricated into the folder.
+     try{
+      const result=await client.invoke(new Api.messages.GetPeerDialogs({peers}));
+      const entities=new Map([...result.users,...result.chats].map(e=>[String(utils.getPeerId(e)),e]));
+      for(const d of result.dialogs||[]){
+       if(d.className!=='Dialog')continue;
+       const id=String(utils.getPeerId(d.peer)),entity=entities.get(id),inputEntity=folderInputPeers.get(id);
+       if(!entity||!inputEntity||entity.className==='UserEmpty'||entity.className==='ChatEmpty')continue;
+       const message=(result.messages||[]).find(m=>m.id===d.topMessage&&m.peerId&&String(utils.getPeerId(m.peerId))===id);
+       const isChannel=['Channel','ChannelForbidden'].includes(entity.className);
+       extra.push(formatDialog({id,entity,inputEntity,dialog:d,pinned:!!d.pinned,unreadCount:d.unreadCount,message,isUser:entity.className==='User',isChannel,isGroup:entity.className==='Chat'||entity.className==='ChatForbidden'||isChannel&&!!entity.megagroup}));
+      }
+     }catch{} // server may reject deleted or inaccessible explicit peers
+    }
+    return extra;
+   },
    dialogs:async(limit,folder=0)=>Array.from(await client.getDialogs({limit,folder,ignoreMigrated:true})).map(formatDialog),
    messages:async(id,before=0)=>Array.from(await client.getMessages(peer(id),{limit:30,...(before?{offsetId:before}:{})})).filter(m=>m?.id).map(m=>normalize(m,map.get(id))).sort((a,b)=>a.id-b.id),
    markRead:async(id,mid)=>client.markAsRead(peer(id),mid),

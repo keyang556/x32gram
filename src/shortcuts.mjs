@@ -10,6 +10,10 @@ export function shortcutCommand(e,{inModal=false,inInput=false}={}){
   if(key==='f')return 'filter';
   if(key==='\\')return 'chatMenu';
  }
+ if(primary&&e.shiftKey&&!e.altKey&&!inInput){
+  if(key==='arrowup')return 'previousFolder';
+  if(key==='arrowdown')return 'nextFolder';
+ }
  if(primary&&e.altKey&&!e.shiftKey&&!inInput){
   if(key==='home')return 'firstChat';
   if(key==='end')return 'lastChat';

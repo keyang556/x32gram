@@ -6,6 +6,8 @@ test('Telegram shortcuts respect IME/modal/inputs and leave browser tab commands
  assert.equal(shortcutCommand({key:'0',ctrlKey:true}),'saved');
  assert.equal(shortcutCommand({key:'0',metaKey:true}),'saved');
  assert.equal(shortcutCommand({key:'9',ctrlKey:true}),'archive');
+ assert.equal(shortcutCommand({key:'ArrowDown',ctrlKey:true,shiftKey:true}),'nextFolder');
+ assert.equal(shortcutCommand({key:'ArrowUp',ctrlKey:true,shiftKey:true},{inInput:true}),null);
  assert.equal(shortcutCommand({key:'F',ctrlKey:true}),'filter');
  assert.equal(shortcutCommand({key:'ArrowUp',altKey:true}),'previousChat');
  assert.equal(shortcutCommand({key:'ArrowUp',altKey:true},{inInput:true}),null);

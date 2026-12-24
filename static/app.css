@@ -28,3 +28,8 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #app[data-layout=mobile] #composer{scroll-margin-bottom:.75rem}
 
 .message-link{display:inline-block;max-width:100%;overflow-wrap:anywhere;margin:.35rem .3rem .35rem 0}
+
+#notificationSettings{min-width:0;margin:1rem 0;padding:.5rem .75rem;border:1px solid var(--border);border-radius:.5rem}#notificationSettings legend{font-weight:600}.notificationToggle{display:flex;align-items:center;gap:.65rem;min-height:2.75rem;cursor:pointer}#browserNotificationEnabled{width:1.25rem;height:1.25rem;flex:none;padding:0;accent-color:var(--accent)}#browserNotificationStatus:empty{margin:0}
+
+/* Native remember-sign-in checkboxes remain constrained to their own target. */
+.remember-control{max-width:38rem;min-width:0}.remember-control label{display:flex;align-items:center;gap:.55rem;min-height:2.75rem}.remember-control input[type=checkbox]{width:1.25rem;height:1.25rem;flex:none;margin:0}.remember-control p{font-size:.9rem}#sessionBar{flex-wrap:wrap;gap:.75rem}#showApiHash,#showAuthPassword{margin:.35rem .25rem .35rem 0}

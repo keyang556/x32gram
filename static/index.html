@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 7</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 8</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
@@ -20,10 +20,17 @@
 <label for="soundVolume">音量</label><input id="soundVolume" type="range" min="0" max="100" step="5" value="45">
 <div class="bar soundPreviews"><button id="previewSent" type="button">試聽傳送音效</button><button id="previewReceived" type="button">試聽接收音效</button><button id="previewNotification" type="button">試聽通知音效</button></div>
 <p>音效設定僅儲存在這個瀏覽器。</p><p id="soundStatus" role="status"></p>
+<fieldset id="notificationSettings" aria-describedby="notificationHint">
+<legend>瀏覽器通知</legend>
+<p id="notificationHint">僅在網頁保持開啟且登入連線時，切換至其他視窗或分頁才會顯示新訊息通知。關閉網頁不會收到通知，通知不含聊天名稱或內容。</p>
+<label class="notificationToggle"><input id="browserNotificationEnabled" type="checkbox"> 啟用瀏覽器通知</label>
+<button id="testBrowserNotification" type="button" disabled>測試瀏覽器通知</button>
+<p id="browserNotificationStatus" role="status"></p>
+</fieldset>
 </details>
 <section id="welcome" aria-labelledby="loginTitle">
 <h2 id="loginTitle">開始使用</h2>
-<p>先用模擬聊天測試操作，不需要 Telegram 帳號。真實連線功能尚待測試，請只使用測試帳號。本站沒有後端，也不會儲存你的聊天或登入資料。</p>
+<p>先用模擬聊天測試操作，不需要 Telegram 帳號。真實連線功能尚待測試，請只使用測試帳號。本站沒有後端；預設不保存登入工作階段，只有啟用自動登入才會在瀏覽器保存。</p>
 <button id="demoBtn" type="button">開啟離線示範</button>
 <section id="realLogin" aria-labelledby="realLoginTitle">
 <h3 id="realLoginTitle">登入 Telegram（實驗）</h3>
@@ -36,17 +43,19 @@
 <details id="apiSettings" open><summary>Telegram API 應用程式設定</summary>
 <p>自行部署或使用其他應用程式時，請在 <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">my.telegram.org（新分頁）</a> 建立自己的 API 應用程式。這些資料直接由瀏覽器與 Telegram 通訊。</p>
 <label for="apiId">API ID</label><input type="text" id="apiId" inputmode="numeric" pattern="[0-9]+" autocomplete="off" aria-describedby="apiIdError"><p id="apiIdError" class="fieldError"></p>
-<label for="apiHash">API hash</label><input id="apiHash" type="password" pattern="[0-9a-fA-F]{32}" autocomplete="off" spellcheck="false" aria-describedby="apiHashHint apiHashError"><p id="apiHashHint" class="hint">32 個十六進位字元。</p><p id="apiHashError" class="fieldError"></p>
+<label for="apiHash">API hash</label><input id="apiHash" type="password" pattern="[0-9a-fA-F]{32}" autocomplete="off" spellcheck="false" aria-describedby="apiHashHint apiHashError"><button id="showApiHash" type="button" aria-controls="apiHash" aria-pressed="false">顯示 API hash</button><p id="apiHashHint" class="hint">32 個十六進位字元。</p><p id="apiHashError" class="fieldError"></p>
 </details>
+<div class="remember-control"><label><input id="rememberLogin" type="checkbox" aria-describedby="rememberLoginHint">保持登入狀態（自動登入）</label><p class="hint" id="rememberLoginHint">只在自己信任的裝置使用。此功能會在瀏覽器保存可登入帳號的工作階段金鑰（自訂部署另保存 API 憑證），不保存電話號碼、驗證碼或兩步驟驗證密碼。相同網站來源的程式碼及能存取裝置的人可能取得登入權限。取消勾選或登出即可移除本機資料。</p></div>
 <button id="loginBtn" type="submit">連線至 Telegram</button>
 </form></section>
 </section>
 <section id="app" hidden aria-label="聊天">
-<div id="sessionBar"><span id="account"></span><button type="button" id="logout">登出</button></div>
+<div id="sessionBar"><span id="account"></span><div class="remember-control" id="rememberSessionWrap" hidden><label><input id="rememberSession" type="checkbox" aria-describedby="rememberSessionHint">保持登入狀態（自動登入）</label><p class="hint" id="rememberSessionHint">只在自己信任的裝置使用。此功能會在瀏覽器保存可登入帳號的工作階段金鑰（自訂部署另保存 API 憑證），不保存電話號碼、驗證碼或兩步驟驗證密碼。相同網站來源的程式碼及能存取裝置的人可能取得登入權限。取消勾選或登出即可移除本機資料。</p></div><button type="button" id="logout">登出</button></div>
 <div class="layout">
 <nav aria-labelledby="chatsTitle" id="chatsPane">
 <h2 id="chatsTitle">聊天列表</h2>
 <div class="bar"><button type="button" id="savedMessages" aria-keyshortcuts="Control+0 Meta+0">我的收藏</button><button type="button" id="archiveChats" aria-pressed="false" aria-keyshortcuts="Control+9 Meta+9">封存的聊天室</button><button type="button" id="refreshChats">重新整理聊天室清單</button></div>
+<label for="chatFolders">聊天室資料夾</label><select id="chatFolders" aria-controls="chatList"><option value="0">全部聊天室</option><option value="1">封存的聊天室</option></select><p id="folderHint" hidden>此資料夾依已載入的聊天室篩選；可載入更多。</p>
 <label for="filter">篩選已載入聊天</label><input type="search" id="filter" aria-controls="chatList" aria-keyshortcuts="Control+F Meta+F">
 <p id="chatCount"></p><p id="chatHint">上下鍵選擇聊天，Enter 開啟。向右鍵開啟並移至訊息。</p>
 <ul id="chatList" role="list" class="items" aria-label="已載入聊天" aria-describedby="chatHint"></ul>
@@ -58,7 +67,7 @@
 <div id="conversationControls" hidden>
 <div class="bar"><button id="chatMenuBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+\ Meta+\">聊天室選單</button><button id="toLast" type="button">前往最新訊息</button><button id="toCompose" type="button">前往輸入框</button><button id="refresh" type="button">重新整理</button></div>
 <p id="mobileMessageHint" hidden>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</p>
-<p id="messageHint">每則訊息為三級標題，可用螢幕閱讀器的標題導覽瀏覽；Tab 移至該則訊息的選項按鈕。聚焦標題後，↑ 舊一則、↓ 新一則，Home／End 移到清單兩端。在最舊訊息再按 ↑ 會載入更早的訊息。訊息標題上按 Enter 或 Shift+F10 開啟目前訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式；也可用上一則及下一則按鈕。</p>
+<p id="messageHint">桌面版每則訊息仍為三級標題。Tab 只移至目前選取的訊息及其獨立控制項，下載、連結及前往原始訊息等控制項排在訊息選項之前。聚焦後使用上下鍵逐則瀏覽，Home／End 移至首尾，PageUp／PageDown 跳十則；在最舊訊息按上鍵載入更早的訊息。Enter 或 Shift+F10 開啟訊息操作，Esc 回到輸入框。螢幕閱讀器若攔截方向鍵，請切換焦點模式。</p>
 <div class="bar"><button id="older" type="button">載入較舊訊息</button><button id="prev" type="button">上一則訊息</button><button id="next" type="button">下一則訊息</button><button id="actions" type="button">目前訊息操作</button></div>
 <p id="selectionStatus"></p>
 <ol id="history" role="list" class="items messages" aria-label="聊天訊息（從舊到新）" aria-describedby="messageHint"></ol>
@@ -73,9 +82,10 @@
 </main>
 <dialog id="chatMenuDialog" aria-labelledby="chatMenuTitle"><h2 id="chatMenuTitle">聊天室選單</h2><div id="chatMenuButtons" class="dialogButtons"></div><button type="button" id="closeChatMenu">關閉</button></dialog>
 <dialog id="actionsDialog" aria-labelledby="actionsTitle" aria-describedby="actionSummary"><h2 id="actionsTitle">訊息操作</h2><p id="actionSummary"></p><div id="actionButtons" class="dialogButtons"></div><button id="closeActions" type="button">關閉</button></dialog>
-<dialog id="authDialog" aria-labelledby="authTitle"><form id="authStep" autocomplete="off"><h2 id="authTitle">Telegram 登入</h2><label id="authLabel" for="authValue">登入驗證</label><input id="authValue" type="password" autocomplete="off" required><button type="submit">確認</button><button id="cancelAuth" type="button">取消登入</button></form></dialog>
+<dialog id="forwardDialog" aria-labelledby="forwardTitle" aria-describedby="forwardHint"><h2 id="forwardTitle">選擇轉傳目的地</h2><p id="forwardHint">選擇聊天室後按轉傳，不會切換目前聊天室。</p><label for="forwardSearch">搜尋聊天室或使用者名稱</label><input id="forwardSearch" type="search" aria-controls="forwardDestination"><label for="forwardDestination">轉傳至</label><select id="forwardDestination" size="8" aria-describedby="forwardStatus"></select><p id="forwardStatus" role="status"></p><div class="bar"><button type="button" id="forwardMore">載入更多聊天</button><button type="button" id="forwardSend" disabled>轉傳</button><button type="button" id="forwardCancel">取消</button></div></dialog>
+<dialog id="authDialog" aria-labelledby="authTitle"><form id="authStep" autocomplete="off"><h2 id="authTitle">Telegram 登入</h2><label id="authLabel" for="authValue">登入驗證</label><input id="authValue" type="password" autocomplete="off" required><button id="showAuthPassword" type="button" aria-controls="authValue" aria-pressed="false" hidden>顯示密碼</button><button type="submit">確認</button><button id="cancelAuth" type="button">取消登入</button></form></dialog>
 <dialog id="confirmDialog" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmDescription"><h2 id="confirmTitle">確認操作</h2><p id="confirmDescription"></p><div class="bar"><button id="cancelConfirm" type="button" autofocus>取消</button><button id="acceptConfirm" type="button">確認</button></div></dialog>
-<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>訊息列表：每則訊息為三級標題，Tab 到該則訊息選項；以 NVDA 的 H／3 瀏覽標題，或聚焦標題後以上／下鍵逐則瀏覽、Home／End 移至首尾，PageUp／PageDown 每次跳 10 則，Enter／Shift+F10 開啟訊息操作。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</li><li>Ctrl+0／Command+0：開啟我的收藏；Ctrl+9／Command+9：切換封存的聊天室；Ctrl+F／Command+F：篩選聊天室清單；Alt+↑／↓：上一個或下一個聊天室；Ctrl+Alt+Home／End：第一個或最後一個聊天室；Ctrl+反斜線：聊天室選單。瀏覽器或輔助技術可能攔截部分快捷鍵，可改用畫面上的按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle"><h2 id="helpTitle" tabindex="-1">鍵盤操作說明</h2><ul><li>Tab / Shift+Tab 在控制項間移動。</li><li>聊天列表：上／下鍵、Home／End，Enter 或右方向鍵開啟聊天。</li><li>桌面訊息清單：方向鍵逐則瀏覽，Tab 僅瀏覽選取訊息的獨立控制項與訊息選項，最後離開清單。NVDA 瀏覽模式可用 H／3，焦點模式可用方向鍵。</li><li>Esc 從訊息返回輸入區；輸入區 Escape 返回最近瀏覽訊息。</li><li>在訊息上按左方向鍵回聊天列表，右方向鍵到輸入區。</li><li>Ctrl+Enter 只在輸入框內傳送，輸入法組字時不會送出。</li><li>NVDA 可用 NVDA+Space 在瀏覽與焦點模式切換，也能使用明確的上一則、下一則按鈕。</li><li>手機版每則訊息為一個可操作項目。使用 TalkBack 向左或向右滑動逐則瀏覽；點兩下啟用訊息選單，也可直接長按訊息。下載及前往原始訊息等控制項維持獨立焦點。</li><li>Ctrl+0／Command+0：開啟我的收藏；Ctrl+9／Command+9：切換封存的聊天室；Ctrl+F／Command+F：篩選聊天室清單；Alt+↑／↓：上一個或下一個聊天室；Ctrl+Alt+Home／End：第一個或最後一個聊天室；Ctrl+反斜線：聊天室選單；Ctrl+Shift+上下鍵：切換資料夾。瀏覽器或輔助技術可能攔截部分快捷鍵，可改用畫面上的按鈕。</li><li>視窗中的新訊息不會主動搶走焦點。</li></ul><button id="closeHelp" type="button">關閉</button></dialog>
 <footer><p><a href="https://github.com/keyang556/x32gram" target="_blank" rel="noopener noreferrer">GitHub 原始碼（新分頁）</a> · 實驗版 · 支援本機測試與靜態主機部署。尚未完成通話及所有 Telegram 功能。</p></footer>
 <script src="./deployment-config.js" defer></script>
 <script src="./app.js" defer></script>
