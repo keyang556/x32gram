@@ -1,3 +1,7 @@
+import {createPinUI} from './message-pin-ui.mjs';
+import {pinScopes} from './message-pin.mjs';
+import {createChatSearchUI} from './chat-search-ui.mjs';
+import {afterDeletion,deleteShortcut,isDeletionForChat} from './message-delete.mjs';
 import {createChatExportUI} from './chat-export-ui.mjs';
 import {hasUnread,boundedReplyContext,mergeMessageWindow} from './chat-actions.mjs';
 import {eligibleTypingSound} from './typing-sound.mjs';
@@ -126,6 +130,9 @@ let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, in
 let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
 let typingTimer=null,typingChat=null;
+const deletedCurrentIds=new Set();
+function withoutDeleted(rows){return rows.filter(m=>!deletedCurrentIds.has(m.id));}
+
 function clearTyping(){clearTimeout(typingTimer);typingTimer=null;typingChat=null;$('typingStatus').hidden=true;$('typingStatus').textContent='';}
 function showTyping(id){
  if(current!==id)return;
@@ -147,7 +154,7 @@ function updatePane(){
  $('conversation').hidden=mobile()&&mobileView==='chats';
  $('backChats').hidden=!current;
  $('messageHint').hidden=mobile();$('mobileMessageHint').hidden=!mobile();
- $('history').setAttribute('aria-describedby',mobile()?'mobileMessageHint':'messageHint');
+ $('history').setAttribute('aria-describedby',mobile()?'mobileMessageHint deleteHint':'messageHint deleteHint');
  for(const id of ['prev','next','actions','selectionStatus'])$(id).hidden=mobile();
 }
 function setPane(view){if(view==='chats'&&mobile()&&voiceCaptureActive()&&!voiceSending)cancelVoiceCapture();mobileView=view;updatePane();}
@@ -385,6 +392,7 @@ function renderHistory({focus=false}={}){
    }
   }
   const primary=row.querySelector('.message-focus'),options=row.querySelector('.message-options');
+  primary.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown Home End PageUp PageDown Shift+F10 Enter Escape ArrowLeft ArrowRight'+(adapter?.deleteOptions?.(current,m)?.length?' Delete':''));
   if(primary.textContent!==label)primary.textContent=label;
   if(options){options.textContent=t('訊息選項');options.setAttribute('aria-label',t('訊息選項，第 {index} 則',{index:index+1}));}
   // Media and quote controls are sibling native controls, never nested in
@@ -561,7 +569,7 @@ function restoreDraft(){
  else if(d.replyTo){const m=history.find(m=>m.id===d.replyTo);if(m){replyTo=m.id;$('replyInfo').hidden=false;$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});$('cancelReply').hidden=false}}
 }
 function clearReply(){replyTo=null;editId=null;$('replyInfo').hidden=true;$('replyInfo').textContent='';$('cancelReply').hidden=true;$('send').textContent=t('傳送');refreshVoiceControls()}
-function merge(list){history=mergeMessageWindow(history,list,historyWindowEnd)}
+function merge(list){history=mergeMessageWindow(history,withoutDeleted(list),historyWindowEnd)}
 function setHistoryWindow(end=null){historyWindowEnd=end;$('historyWindowNotice').hidden=end===null;}
 async function jumpToOriginal(message){
  const mid=message?.replyTo;if(!canJumpToOriginal(message,history,{allowFetch:!!adapter?.replyContext}))return;
@@ -571,13 +579,26 @@ async function jumpToOriginal(message){
  try{
   const window=boundedReplyContext(await a.replyContext(id,mid),mid);
   if(a!==adapter||gen!==generation||selectedMessage!==source||document.activeElement!==opener)return;
-  if(!window){say('無法讀取原始訊息，可能已被刪除或沒有存取權限。');return;}
+  if(!window||deletedCurrentIds.has(mid)){say('無法讀取原始訊息，可能已被刪除或沒有存取權限。');return;}
   // Replace rather than merge discontinuous pages. Older pagination remains
   // anchored to the first visible row; latest/refresh explicitly returns.
-  stopVoicePlayback();setHistoryWindow(mid);history=window;selectedMessage=String(mid);renderHistory({focus:conversationVisible()});say('已前往原始訊息');
+  stopVoicePlayback();setHistoryWindow(mid);history=withoutDeleted(window);selectedMessage=String(mid);renderHistory({focus:conversationVisible()});say('已前往原始訊息');
  }catch{if(a===adapter&&gen===generation)say('無法讀取原始訊息，可能已被刪除或沒有存取權限。');}
  finally{busy=false;refreshVoiceControls();}
 }
+const chatSearchUI=createChatSearchUI({$,t,getAdapter:()=>adapter,getCurrent:()=>current,isBusy:()=>busy||loadingOlder,
+ describe:m=>messageSummary(m,currentChat(),[]),canJump:mid=>!deletedCurrentIds.has(mid),
+ onJump:(window,mid)=>{clearTimeout(readTimer);stopVoicePlayback();setHistoryWindow(mid);history=withoutDeleted(window);selectedMessage=String(mid);setPane('conversation');renderHistory({focus:true});say('已前往搜尋結果');}
+});
+function openChatSearch(opener=$('chatSearchBtn')){
+ if(!current||$('conversationControls').hidden||!conversationVisible())return;
+ chatSearchUI.open(adapter,current,opener,dialogName(currentChat()));
+}
+$('chatSearchBtn').addEventListener('click',()=>openChatSearch());
+document.addEventListener('keydown',e=>{
+ if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.repeat||e.altKey||!e.shiftKey||!(e.ctrlKey!==e.metaKey)||e.key.toLowerCase()!=='f'||!e.target.closest?.('#conversation')||document.querySelector('dialog[open]')||!current||$('conversationControls').hidden||!conversationVisible()||!adapter?.searchMessages||busy||loadingOlder)return;
+ e.preventDefault();openChatSearch(document.activeElement);
+});
 async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
@@ -601,18 +622,18 @@ async function openChat(id){
  if(current&&current!==id&&$('attachment').files.length){say('請先傳送或移除目前選取的附件，再切換聊天室。');$('attachment').focus();return;}
  if(current&&current!==id){stopVoicePlayback();if(voiceCaptureActive())cancelVoiceCapture();}
  if(current&&current!==id&&!$('conversationControls').hidden)saveDraft();
- current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;callUi.render();setPane('conversation');chooseChat(id);const gen=++generation;clearReply();$('messageText').value='';$('attachment').value='';history=[];setHistoryWindow();selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
+ current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;callUi.render();setPane('conversation');chooseChat(id);const gen=++generation;deletedCurrentIds.clear();clearReply();$('messageText').value='';$('attachment').value='';history=[];setHistoryWindow();selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
  try{
   // Do not open a broadcast channel unless its sponsored messages can also be retrieved.
   await loadSponsors(id,gen);if(gen!==generation)return;
   const result=await adapter.messages(id);if(gen!==generation)return;
-  history=result;const openedDialog=currentChat();if(openedDialog&&history.length&&history.at(-1).id>=(openedDialog.latest?.id||0)){openedDialog.latest={id:history.at(-1).id,out:!!history.at(-1).out};}restoreDraft(); $('conversation').removeAttribute('aria-busy');$('conversationControls').hidden=false;refreshVoiceControls();renderHistory({focus:conversationVisible()});
+  history=withoutDeleted(result);const openedDialog=currentChat();if(openedDialog&&history.length&&history.at(-1).id>=(openedDialog.latest?.id||0)){openedDialog.latest={id:history.at(-1).id,out:!!history.at(-1).out};}restoreDraft(); $('conversation').removeAttribute('aria-busy');$('conversationControls').hidden=false;refreshVoiceControls();renderHistory({focus:conversationVisible()});
   if(!history.length&&conversationVisible())$('messageText').focus();
   say('已開啟 {name}，{count} 則訊息',{name:$('conversationTitle').textContent,count:history.length});
   if(history.length&&conversationVisible()){const mark=await adapter.markRead(id,history.at(-1).id);if(mark!==false)lastRead.set(id,history.at(-1).id);if(mark!==false&&gen===generation){updateFolderRead(id,history.at(-1).id);if(currentChat()?.unreadMark&&adapter?.setUnread){const patch=await adapter.setUnread(id,false);if(gen===generation)patchChatMetadata(id,patch);}}}
  }catch(e){if(gen===generation){$('conversation').removeAttribute('aria-busy');fail(e);if(conversationVisible())$('conversationTitle').focus();}}
 }
-async function refreshHistory(){if(!current||busy||loadingOlder)return;const gen=generation,id=current;busy=true;try{const result=await adapter.messages(id);if(gen!==generation)return;if(historyWindowEnd!==null){stopVoicePlayback();setHistoryWindow();history=result;selectedMessage=result.length?String(result.at(-1).id):null;}else merge(result);renderHistory();say('已重新整理訊息');}catch(e){fail(e)}finally{busy=false;refreshVoiceControls();}}
+async function refreshHistory(){if(!current||busy||loadingOlder)return;const gen=generation,id=current,known=new Set(history.map(m=>m.id));busy=true;try{const result=withoutDeleted(await adapter.messages(id));if(gen!==generation)return;if(historyWindowEnd!==null){stopVoicePlayback();setHistoryWindow();history=result;selectedMessage=result.length?String(result.at(-1).id):null;}else {const first=result[0]?.id,last=result.at(-1)?.id;history=mergeMessageWindow(history.filter(m=>(first&&m.id<first)||(!known.has(m.id)&&(!last||m.id>last))),result);}renderHistory();say('已重新整理訊息');}catch(e){fail(e)}finally{busy=false;refreshVoiceControls();}}
 async function older(step=false){if(!current||busy||!history.length||loadingOlder)return;loadingOlder=true;const gen=generation,id=current,before=history[0].id;try{const result=await adapter.messages(id,before);if(gen!==generation)return;merge(result);renderHistory();if(step===true&&selectedMessage===String(before)&&document.activeElement?.closest('#history')){const pos=history.findIndex(x=>x.id===before);if(pos>0)chooseMsg(history[pos-1].id,true);}say(result.length?'已載入 {count} 則較舊訊息':'無更多較舊訊息',{count:result.length});}catch(e){fail(e)}finally{loadingOlder=false}}
 function moveMessage(delta){const i=history.findIndex(m=>String(m.id)===selectedMessage);const m=history[i+delta];if(m)chooseMsg(m.id,true);else if(delta<0&&i===0){focusHistory();older(true)}}
 function focusCompose(){if(current)setPane('conversation');refreshVoiceControls();$('messageText').focus()}
@@ -825,6 +846,86 @@ $('forwardSend').addEventListener('click',async()=>{
   if(forwardState===state)$('forwardSend').disabled=!$('forwardDestination').value;
  }
 });
+function applyCurrentDeletion(ids){
+ const focused=document.activeElement?.closest('#history li');
+ let changed=false;
+ for(const mid of ids){
+  deletedCurrentIds.add(mid);
+  if(deletedCurrentIds.size>512)deletedCurrentIds.delete(deletedCurrentIds.values().next().value);
+  if(!history.some(m=>m.id===mid))continue;
+  const result=afterDeletion(history,mid,selectedMessage);history=result.remaining;selectedMessage=result.selected;changed=true;
+  if(replyTo===mid||editId===mid)clearReply();
+  if(voicePlaybackOpener?.closest('#history li')?.querySelector('.message-focus')?.dataset.id===String(mid))stopVoicePlayback();
+ }
+ if(changed){renderHistory();if(focused&&!history.length&&!document.querySelector('dialog[open]'))focusCompose();}
+ return changed;
+}
+function receiveDeletion(event){
+ const ids=new Set(event.ids),d=currentChat(),isCurrent=isDeletionForChat(event,d);
+ if(isCurrent)applyCurrentDeletion(ids);
+ const candidates=new Set([...dialogs,...(folderScan?.rows.values()||[]),d].filter(Boolean));
+ let changed=false;
+ for(const dialog of candidates)if(isDeletionForChat(event,dialog)&&ids.has(dialog.latest?.id)){
+  const tail=dialog.id===current&&historyWindowEnd===null?history.at(-1):null;
+  dialog.latest=tail?{id:tail.id,out:!!tail.out}:null;changed=true;
+ }
+ if(changed)renderChats();
+}
+const pinUI=createPinUI({$,t,getAdapter:()=>adapter,getChat:currentChat,isBusy:()=>busy||loadingOlder||settingsTransferBusy,
+ setBusy:value=>{busy=value;refreshVoiceControls();},summary:msgLabel,say,focusFallback:focusHistory,canJump:mid=>!deletedCurrentIds.has(mid),
+ onChanged:patch=>{const message=history.find(x=>x.id===patch.id);if(message)message.pinned=patch.pinned;renderHistory()},
+ onJump:(window,mid)=>{clearTimeout(readTimer);stopVoicePlayback();setHistoryWindow(mid);history=withoutDeleted(window);selectedMessage=String(mid);setPane('conversation');renderHistory({focus:true});say('已前往置頂訊息')}
+});
+let deleteState=null;
+function openDelete(message,opener=document.activeElement){
+ const a=adapter,id=current,gen=generation,d=$('deleteDialog');
+ const scopes=a?.deleteOptions?.(id,message)||[];
+ if(!scopes.length||busy||loadingOlder||document.querySelector('dialog[open]'))return;
+ deleteState={a,id,gen,message,opener,pending:false,completed:false};
+ $('deleteSummary').textContent=msgLabel(message);$('deleteStatus').textContent='';
+ $('deleteLocal').hidden=!scopes.includes('local');$('deleteEveryone').hidden=!scopes.includes('everyone');
+ $('deleteLocal').disabled=$('deleteEveryone').disabled=$('cancelDelete').disabled=false;
+ d.showModal();$('cancelDelete').focus();
+}
+$('cancelDelete').addEventListener('click',()=>{if(!deleteState?.pending)$('deleteDialog').close()});
+$('deleteDialog').addEventListener('cancel',e=>{if(deleteState?.pending)e.preventDefault()});
+$('deleteDialog').addEventListener('close',()=>{
+ const state=deleteState;deleteState=null;$('deleteSummary').textContent='';$('deleteStatus').textContent='';
+ if(!state||state.a!==adapter||state.gen!==generation)return;
+ if(state.completed)focusHistory();else if(state.opener?.isConnected)state.opener.focus();else focusHistory();
+});
+async function executeDelete(scope){
+ const state=deleteState;
+ if(!state||state.pending||state.a!==adapter||state.gen!==generation||state.id!==current||busy)return;
+ const message=history.find(m=>m.id===state.message.id);
+ if(!state.a.deleteOptions(state.id,message).includes(scope)){
+  $('deleteStatus').textContent=t('無法確認刪除結果。請關閉並重新整理，確認訊息狀態。');$('deleteLocal').disabled=$('deleteEveryone').disabled=true;$('cancelDelete').focus();return;
+ }
+ state.pending=true;busy=true;updateSendAvailability();
+ $('deleteStatus').textContent=t('正在刪除訊息…');$('deleteStatus').focus();
+ $('deleteLocal').disabled=$('deleteEveryone').disabled=$('cancelDelete').disabled=true;
+ let timer;
+ try{
+  // A network timeout is not a confirmed failure or success. Leave the
+  // destructive buttons disabled until the user refreshes the history.
+  const ok=await Promise.race([state.a.remove(state.id,message,scope),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('DELETE_TIMEOUT')),25000)})]);
+  if(!ok)throw Error('DELETE_UNCONFIRMED');
+  if(state!==deleteState||state.a!==adapter||state.gen!==generation)return;
+  applyCurrentDeletion([message.id]);
+  const d=currentChat(),cached=folderScan?.rows.get(state.id);
+  // If the deleted message was the last in the chat, the last remaining
+  // visible tail is a valid local approximation; a historical window is not.
+  for(const detail of new Set([d,cached].filter(Boolean)))if(detail.latest?.id===message.id){
+   const last=historyWindowEnd===null?history.at(-1):null;detail.latest=last?{id:last.id,out:!!last.out}:null;
+  }
+  renderChats();renderHistory();state.completed=true;$('deleteDialog').close();
+  say(scope==='everyone'?'已為所有人刪除訊息':'已為我刪除訊息');
+ }catch{
+  if(state===deleteState){$('deleteStatus').textContent=t('無法確認刪除結果。請關閉並重新整理，確認訊息狀態。');$('cancelDelete').disabled=false;$('cancelDelete').focus();}
+ }finally{clearTimeout(timer);state.pending=false;busy=false;$('cancelDelete').disabled=false;refreshVoiceControls();}
+}
+$('deleteLocal').addEventListener('click',()=>executeDelete('local'));
+$('deleteEveryone').addEventListener('click',()=>executeDelete('everyone'));
 function closeActions(){if($('actionsDialog').open)$('actionsDialog').close()}
 function showActions(opener){
  const m=findMsg();if(!m||$('actionsDialog').open)return;
@@ -832,10 +933,11 @@ function showActions(opener){
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
  action('回覆',()=>{editId=null;replyTo=m.id;$('replyInfo').hidden=false;$('replyInfo').textContent=t('回覆 {sender}：{text}',{sender:m.out?t('我'):m.sender,text:m.text||m.file?.name||t('訊息')});$('cancelReply').hidden=false;focusCompose()});
  if(m.out&&m.text)action('編輯',()=>{replyTo=null;editId=m.id;$('messageText').value=m.text;$('replyInfo').hidden=false;$('replyInfo').textContent=t('編輯自己的訊息');$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
+ if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
  if(canForwardMessage(m,currentChat())&&adapter.forwardMessage)action('轉傳',()=>showForwardPicker(id,m));
  if(!m.restricted&&m.text)action('複製文字',async()=>{await navigator.clipboard.writeText(m.text);say('已複製')});
  if(canDownload(m))action(t('下載 {filename}',{filename:m.file.name}),()=>downloadMessage(m));
- if(m.out)action('刪除自己的訊息',async()=>{if(!await confirmAction('刪除訊息？','不同聊天類型的刪除可能同時影響其他成員。','確認刪除'))return;await adapter.remove(id,m.id);if(current===id){history=history.filter(x=>x.id!==m.id);const d=currentChat();if(d?.latest?.id===m.id){const last=history.at(-1);d.latest=last?{id:last.id,out:!!last.out}:null;renderChats();}renderHistory({focus:true});say('已刪除訊息')}});
+ if(adapter?.deleteOptions?.(id,m).length)action('刪除訊息',()=>openDelete(m,actionOpener));
  $('actionsDialog').showModal();buttons.querySelector('button')?.focus();
 }
 $('actionsDialog').addEventListener('close',()=>{if(document.activeElement===document.body){if(actionOpener?.isConnected)actionOpener.focus();else if(conversationVisible()&&selectedMessage)chooseMsg(selectedMessage,true);}});
@@ -844,6 +946,9 @@ $('chatList').addEventListener('keydown',e=>movement($('chatList'),e,chooseChat,
 $('history').addEventListener('keydown',e=>{
  const heading=e.target.closest('#history li')?.querySelector('.message-focus[data-id]');
  if(!heading||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+ if(deleteShortcut(e)&&(e.target===heading||e.target.classList.contains('message-options'))){
+  const m=history.find(m=>String(m.id)===heading.dataset.id);if(adapter?.deleteOptions?.(current,m)?.length){e.preventDefault();chooseMsg(m.id);openDelete(m,e.target);}return;
+ }
  if(e.target===heading){
   movement($('history'),e,chooseMsg,(e,b)=>{if(e.key==='Enter'||(mobile()&&e.key===' ')||(e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();showActions(b)}else if(e.key==='Escape'||e.key==='ArrowRight'){e.preventDefault();focusCompose()}else if(e.key==='ArrowLeft'){e.preventDefault();focusChat()}});
  }else if(e.target.matches('button,a[href]')){
@@ -886,6 +991,8 @@ function showChatMenu(targetId=current,opener=document.activeElement,{fromList=f
  if(a.setArchived&&!d.isSelf)action(d.archived?'取消封存聊天室':'封存聊天室',async()=>{
   const next=!d.archived;await a.setArchived(id,next);d.archived=next;const cached=folderScan?.rows.get(id);if(cached)cached.archived=next;try{await refreshChats()}catch{}say(d.archived?'聊天室已封存':'聊天室已取消封存');
  });
+ if(!fromList&&a.pinnedMessages&&a.replyContext)action('查看置頂訊息',()=>pinUI.openList($('chatMenuBtn')));
+ if(!fromList&&a.searchMessages)action('搜尋聊天訊息',()=>openChatSearch($('chatMenuBtn')));
  if(!fromList&&a.exportChat&&a.exportChatInfo?.(id)&&!a.exportChatInfo(id).restricted)action('匯出聊天紀錄',()=>chatExportUI.open(a,id,$('chatMenuBtn')));
  if(!fromList){action('前往最新訊息',goToLatest);action('前往輸入框',focusCompose);action('重新整理',refreshHistory);}
  modal.showModal();menu.querySelector('button')?.focus();
@@ -943,7 +1050,7 @@ async function begin(a){adapter=a;await callUi.bind(a);$('rememberSessionWrap').
  if(currentFolder()&&folderScan)renderCustomFolder(folderScan);else renderChats();if(current===id&&d.type==='user'&&!d.isSelf&&!d.bot&&Number.isInteger(patch.readOutboxMaxId)){for(const m of history)if(m.out&&m.id<=patch.readOutboxMaxId)m.read=true;renderHistory();}}},id=>{
  if(adapter===a&&id===current&&conversationVisible())showTyping(id);
  if(adapter===a&&eligibleTypingSound({current,id,muted:currentChat()?.muted,visible:conversationVisible(),background:isPageBackground(),recording:voiceCaptureActive(),callActive:!['idle','ended','error'].includes(callUi.getPhase()),modal:!!document.querySelector('dialog[open]')}))sounds.play('typing');
- });await refreshFolders();await refreshChats();say('已載入聊天列表');if(selectedChat)focusChat();else $('filter').focus();syncOfficialLanguage();}
+ },event=>{if(adapter===a)receiveDeletion(event);});await refreshFolders();await refreshChats();say('已載入聊天列表');if(selectedChat)focusChat();else $('filter').focus();syncOfficialLanguage();}
 $('demoBtn').addEventListener('click',async()=>{if(busy)return;try{await begin(demoAdapter())}catch(e){fail(e)}});
 function ask(label,type='password'){return new Promise((resolve,reject)=>{const d=$('authDialog'),form=$('authStep'),input=$('authValue');$('authLabel').textContent=t(label);setPasswordVisibility(input,$('showAuthPassword'),false,type==='password');input.type=type;input.value='';let finished=false;function cleanup(){form.removeEventListener('submit',submit);d.removeEventListener('cancel',cancel);$('cancelAuth').removeEventListener('click',cancel);input.value='';setPasswordVisibility(input,$('showAuthPassword'),false,false);if(d.open)d.close()}function submit(e){e.preventDefault();if(finished)return;finished=true;const val=input.value;cleanup();resolve(val)}function cancel(e){e.preventDefault();if(finished)return;finished=true;cleanup();reject(Error('AUTH_USER_CANCEL'))}form.addEventListener('submit',submit);d.addEventListener('cancel',cancel);$('cancelAuth').addEventListener('click',cancel);d.showModal();input.focus()})}
 function setLoginBusy(value){
@@ -951,8 +1058,9 @@ function setLoginBusy(value){
  $('rememberLogin').disabled=value&&!restoring;
 }
 function resetClientUi(){
+ if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();
- settingsUi.close({returnFocus:false});stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';$('attachment').value='';$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ settingsUi.close({returnFocus:false});stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';$('attachment').value='';$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  ++rememberEpoch;

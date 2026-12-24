@@ -30,6 +30,7 @@ export function messageParts(message,chat,loaded=[],now=new Date()){
   const original=q?[q.file?[t(q.file.kind),q.file.name,bytes(q.file.size)].filter(Boolean).join(separator()):'',messageText(q)].filter(Boolean).join(separator()):'';
   meta(t('原始訊息：{text}',{text:original||t(q?'無文字內容':'尚未載入')}));
  }
+ if(m.pinned)meta(t('已置頂訊息'));
  if(m.edited)meta(t('已編輯'));
  if(m.restricted)meta(t('禁止轉傳或儲存'));
  const timestamp=when(m.date,now);if(timestamp)meta(t(m.out?'傳送於 {time}':'接收於 {time}',{time:timestamp}));

@@ -1,3 +1,6 @@
+import {pinPermission,pinScopes,pinRequestOptions,pinnedPage,validPinId} from './message-pin.mjs';
+import {searchTelegramChat} from './chat-search.mjs';
+import {deletionScopes,verifiedDelete,validDeletedIds} from './message-delete.mjs';
 import {describeExportChat,exportTelegramChat} from './telegram-export.mjs';
 import {EXPORT_LIMITS} from './chat-export.mjs';
 import {FOREVER_MUTE_UNTIL,boundedReplyContext} from './chat-actions.mjs';
@@ -28,7 +31,7 @@ function normalize(m,dialog) {
   const forward=m.fwdFrom?.fromName||m.forward?.sender?.title||m.forward?.sender?.firstName||null;
   let replyOutsideChat=false;try{if(m.replyTo?.replyToPeerId)replyOutsideChat=String(utils.getPeerId(m.replyTo.replyToPeerId))!==String(dialog?.id);}catch{replyOutsideChat=true;}
   const watermark=dialog?.dialog?.readOutboxMaxId;const read=dialog?.isUser&&!dialog?.entity?.self&&!dialog?.entity?.bot&&typeof watermark==='number'&&m.id<=watermark?true:undefined;
-  return {id:m.id,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:messageLinks(m.message,m.entities),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
+  return {id:m.id,pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:messageLinks(m.message,m.entities),text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;
@@ -46,7 +49,10 @@ async function connectedAdapter(client,me){
   const selfId=String(await client.getPeerId(me));
   const map=new Map(),folderInputPeers=new Map();
   const peer=id=>{const d=map.get(id);if(!d)throw Error('找不到聊天');return d.inputEntity};
-  function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,isSelf:id===selfId,isContact:!!(d.entity?.contact||d.entity?.mutualContact),username:d.entity?.username||'',lastDate:d.message?.date instanceof Date?Math.floor(d.message.date.getTime()/1000):Number(d.message?.date||0),canPost:d.isChannel&&!d.isGroup?!!(d.entity?.creator||d.entity?.adminRights?.postMessages):!d.entity?.left&&!d.entity?.kicked&&!d.entity?.deleted,name:d.name||d.title||name(d.entity),type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,...normalizeDialogStatus(d)}}
+  function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,canPinMessages:pinPermission(d),channelBacked:!!d.isChannel,isSelf:id===selfId,isContact:!!(d.entity?.contact||d.entity?.mutualContact),username:d.entity?.username||'',lastDate:d.message?.date instanceof Date?Math.floor(d.message.date.getTime()/1000):Number(d.message?.date||0),canPost:d.isChannel&&!d.isGroup?!!(d.entity?.creator||d.entity?.adminRights?.postMessages):!d.entity?.left&&!d.entity?.kicked&&!d.entity?.deleted,name:d.name||d.title||name(d.entity),type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,...normalizeDialogStatus(d)}}
+  const deletionDialog=id=>{const d=map.get(id),e=d?.entity;
+   return d?{isSelf:String(id)===selfId,isChannel:!!d.isChannel,isGroup:!!d.isGroup,isBot:!!e?.bot,canModerate:!!(e?.creator||e?.adminRights?.deleteMessages)}:null;
+  };
   const calls=createCallController({client,selfId:String(me.id),
    getDialog:id=>{const d=map.get(id),u=d?.entity;if(!d||!d.isUser||!u||u.bot||u.self||u.deleted||!u.id)return undefined;
     try{return {userId:String(u.id),inputUser:utils.getInputUser(d.inputEntity),name:d.name||name(u),allowed:String(u.id)!==String(me.id)}}catch{return undefined}},
@@ -152,6 +158,22 @@ async function connectedAdapter(client,me){
    }),
    dialogs:async(limit,folder=0)=>Array.from(await client.getDialogs({limit,folder,ignoreMigrated:true})).map(formatDialog),
    messages:async(id,before=0)=>Array.from(await client.getMessages(peer(id),{limit:30,...(before?{offsetId:before}:{})})).filter(m=>m?.id).map(m=>normalize(m,map.get(id))).sort((a,b)=>a.id-b.id),
+   searchMessages:(id,query,before=0)=>searchTelegramChat({client,inputPeer:peer(id),id,peerId:p=>utils.getPeerId(p),normalize:m=>normalize(m,map.get(id)),query,before}),
+   pinnedMessages:async id=>{
+    const d=map.get(id),input=peer(id);
+    const rows=Array.from(await client.getMessages(input,{filter:new Api.InputMessagesFilterPinned(),limit:51}));
+    return pinnedPage(rows.filter(m=>m?.className==='Message'&&m.peerId&&String(utils.getPeerId(m.peerId))===String(id)).map(m=>normalize(m,d)));
+   },
+   setMessagePinned:async(id,message,pinned,scope)=>{
+    const d=map.get(id),chat={canPinMessages:pinPermission(d),isSelf:String(id)===selfId,type:d?.isUser?'user':d?.isGroup?'group':'channel'};
+    if(!validPinId(message?.id)||!pinScopes(message,chat).includes(scope))throw Error('PIN_NOT_ALLOWED');
+    const input=peer(id);
+    const get=async()=>Array.from(await client.getMessages(input,{ids:[message.id]})).find(m=>m?.className==='Message'&&m.id===message.id&&m.peerId&&String(utils.getPeerId(m.peerId))===String(id));
+    const fresh=await get();if(!fresh)throw Error('PIN_NOT_FOUND');
+    await client.invoke(new Api.messages.UpdatePinnedMessage({peer:input,id:message.id,...pinRequestOptions(scope,pinned,chat)}));
+    const result=await get();if(!result||!!result.pinned!==pinned)throw Error('PIN_UNCONFIRMED');
+    return {id:result.id,pinned:!!result.pinned};
+   },
    replyContext:async(id,mid)=>{
     if(!Number.isInteger(mid)||mid<1||mid>=2147483647)throw Error('MESSAGE_ID_INVALID');
     const samePeer=m=>{try{return m?.className!=='MessageEmpty'&&m?.peerId&&String(utils.getPeerId(m.peerId))===String(id)}catch{return false}};
@@ -194,7 +216,19 @@ async function connectedAdapter(client,me){
      formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeAudio({duration:prepared.duration,voice:true})]}),map.get(id));
    },
    edit:async(id,mid,text)=>normalize(await client.editMessage(peer(id),{message:mid,text,formattingEntities:[]}),map.get(id)),
-   remove:async(id,mid)=>client.deleteMessages(peer(id),[mid],{revoke:false}),
+   deleteOptions:(id,m)=>{const d=deletionDialog(id);return d?deletionScopes(m,d):[];},
+   remove:async(id,message,scope)=>{
+    const dialog=deletionDialog(id);if(!dialog||!deletionScopes(message,dialog).includes(scope))throw Error('MESSAGE_DELETE_NOT_ALLOWED');
+    const target=peer(id);
+    const getMessage=async mid=>{
+     const rows=Array.from(await client.getMessages(target,{ids:[mid]}));
+     for(const row of rows){if(!row||row.className==='MessageEmpty')continue;
+      if(row.id!==mid||!row.peerId||String(utils.getPeerId(row.peerId))!==String(id))throw Error('MESSAGE_DELETE_WRONG_PEER');
+      return normalize(row,map.get(id));
+     }return null;
+    };
+    return verifiedDelete({dialog,message,scope,getMessage,remove:(mid,revoke)=>client.deleteMessages(target,[mid],{revoke})});
+   },
    download:async(m,progress,{write,signal}={})=>{
     if(m.restricted)throw Error('此訊息限制儲存');
     if(write){
@@ -208,10 +242,14 @@ async function connectedAdapter(client,me){
    sponsors:async(id)=>{const res=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id)}));return res.messages||[];},
    viewSponsor:async(ad)=>client.invoke(new Api.messages.ViewSponsoredMessage({randomId:ad.randomId})),
    clickSponsor:async(ad)=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId})),
-   subscribe:(onMessage,onDialogPatch,onTyping)=>{const event=new NewMessage({});const fn=e=>{const id=stringId(e.chatId);if(map.has(id))onMessage(id,normalize(e.message,map.get(id)));};
+   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted)=>{const event=new NewMessage({});const fn=e=>{const id=stringId(e.chatId);if(map.has(id))onMessage(id,normalize(e.message,map.get(id)));};
     // Pinned, muted and read states can change on another signed-in client.
-    const raw=new Raw({types:[Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping]});
+    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping]});
     const onRaw=u=>{
+      if(u.className==='UpdateDeleteMessages'||u.className==='UpdateDeleteChannelMessages'){
+       const channelId=u.className==='UpdateDeleteChannelMessages'?stringId(utils.getPeerId(new Api.PeerChannel({channelId:u.channelId}))):null;
+       if(channelId!=='')onDeleted?.({channelId,ids:validDeletedIds(u.messages)});return;
+      }
       const typing=typingUpdate(u,selfId);
       if(typing){try{const peer=typing.type==='user'?new Api.PeerUser({userId:u.userId}):typing.type==='chat'?new Api.PeerChat({chatId:u.chatId}):new Api.PeerChannel({channelId:u.channelId});const id=stringId(utils.getPeerId(peer));if(map.has(id))onTyping?.(id);}catch{}return;}
       const patch=dialogUpdatePatch(u);if(!patch)return;

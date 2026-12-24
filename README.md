@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 14
+# x32gram — 0.1.0 alpha 15
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -186,3 +186,11 @@ Live exports use Telegram's [Takeout API](https://core.telegram.org/api/takeout)
 - Chromium 158 and WebKit 26.5 (Linux headless WPE) demo verified desktop and mobile viewports for selected chat actions, historical reply jump, local link review, and export ZIP contents + simulated Saved Messages delivery. Physical AT, real Telegram account, and Firefox/Safari device tests remain outstanding. Headless Firefox startup failed due cloud graphics limitations, not a demonstrated app incompatibility.
 
 繁體中文：本版新增聊天匯出（HTML／JSON、日期與附件、下載或確認傳送至我的收藏）、聊天室靜音／標記已讀未讀、跳到尚未載入的原始訊息、外部連結確認，以及 UnigramPlus 四種可獨立設定的原始提示音。匯出有瀏覽器端的安全容量限制，超出會顯示部分匯出；真實 Telegram 帳號仍待驗證。
+
+## Alpha 15: message management
+
+- Focus a message and press Delete (not Backspace), or open its message options and choose Delete message. The native confirmation starts on Cancel and offers only applicable scopes: Delete for me / Delete for everyone. Channels and supergroups do not offer local-only deletion. The server's permissions remain authoritative; unsupported service messages are excluded. Successful deletion is verified against the same peer; errors or uncertain network outcomes are not reported as success. Focus moves to the next message, then previous, or composer if empty. Draft text is retained. Live deletion updates are matched by exact channel peer or non-channel account-wide message IDs.
+- 繁體中文：聚焦訊息後按 Delete（或開啟訊息選項）可刪除。先確認範圍，視聊天類型提供只為我／為所有人刪除，焦點預設取消。刪除後焦點移向下一則、上一則或輸入框，不會清掉草稿。權限以 Telegram 伺服器為準。
+- Search within the current chat via the header, chat menu or Ctrl/Cmd+Shift+F. Results use Telegram's search API, up to 30 per page; selecting one opens its exact same-chat historical context. Search terms go directly to Telegram, not a third-party service. No global search or unbounded download.
+- Pin/unpin individual messages from the message options; explicitly choose personal/shared scope as applicable. Shared pin calls are silent. The server determines permission, and the new pinned flag is verified by reading the message back. View pinned messages from the chat menu (latest 50, with truncation notice) and jump directly to a result. Pinned status is included in the accessible message name.
+- 繁體中文：加入聊天室內搜尋（Ctrl/Cmd+Shift+F，每頁 30 則）、訊息置頂／取消置頂及查看最近 50 則置頂訊息。搜尋和置頂皆直接使用 Telegram，沒有額外後端。
