@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 4
+# x32gram — 0.1.0 alpha 4.1
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no persisted session or analytics. This is not a security-audited release; use an isolated test account first.
 
@@ -58,7 +58,7 @@ See [AGENTS.md](AGENTS.md) for the repository-wide development contract using Co
 
 ## Alpha 3: application credentials and login
 
-Official GitHub Pages deployment: set the repository Actions secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`. The Pages workflow generates a browser-visible `dist/deployment-config.js` at build time. These are Telegram application credentials, **not** a user session or account password. Anyone who loads the published static JavaScript can read them, even though the inputs came from Actions Secrets. Never use this mechanism for account passwords, verification codes, bot tokens, session strings or other private data. The default site does not ask for the API ID/hash when they have been embedded, but it still accepts an independent application ID/hash if entered in the settings. A real user's authorization goes directly to Telegram.
+Official GitHub Pages deployment: set the repository Actions secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`. The Pages workflow generates a browser-visible `dist/deployment-config.<version>.js` at build time. These are Telegram application credentials, **not** a user session or account password. Anyone who loads the published static JavaScript can read them, even though the inputs came from Actions Secrets. Never use this mechanism for account passwords, verification codes, bot tokens, session strings or other private data. The default site does not ask for the API ID/hash when they have been embedded, but it still accepts an independent application ID/hash if entered in the settings. A real user's authorization goes directly to Telegram.
 
 Independent deployment: create your own application at my.telegram.org. Either set your own two Actions secrets in your fork/build environment or leave them unset to have the page prompt the user for their own. Forks do not inherit this project's secrets. A configuration missing one credential or containing an invalid value fails the build without logging the values. The official repo's build requires both. This project's source contains neither real app credential. Use your own app identifier, not someone else's.
 
@@ -69,3 +69,5 @@ Alpha 3 used a single-select listbox with options, not individual buttons. This 
 ## Alpha 4: Messenger-style message navigation
 
 Native list items contain a focusable level-3 heading (the complete message) followed by a labelled message-options button. Tab reaches the message-specific button, then the next heading; Shift+Tab returns. Arrow keys on headings retain chronological navigation and older pagination. The layout supports NVDA H/3 heading navigation in browse mode; actual NVDA testing remains pending. Reply text is read in the order: reply recipient → current message → original message, then status/time. If the original message is not loaded, we announce that instead of guessing its content.
+
+Alpha 4.1: versioned static assets and content-hashed JavaScript chunks prevent browsers from mixing new HTML with stale JavaScript/CSS during Pages updates.
