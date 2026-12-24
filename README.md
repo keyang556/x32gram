@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 4.1
+# x32gram — 0.1.0 alpha 5
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no persisted session or analytics. This is not a security-audited release; use an isolated test account first.
 
@@ -71,3 +71,11 @@ Alpha 3 used a single-select listbox with options, not individual buttons. This 
 Native list items contain a focusable level-3 heading (the complete message) followed by a labelled message-options button. Tab reaches the message-specific button, then the next heading; Shift+Tab returns. Arrow keys on headings retain chronological navigation and older pagination. The layout supports NVDA H/3 heading navigation in browse mode; actual NVDA testing remains pending. Reply text is read in the order: reply recipient → current message → original message, then status/time. If the original message is not loaded, we announce that instead of guessing its content.
 
 Alpha 4.1: versioned static assets and content-hashed JavaScript chunks prevent browsers from mixing new HTML with stale JavaScript/CSS during Pages updates.
+
+## Alpha 5: interface languages and sound schemes
+
+- First visit follows the browser language, with English fallback. Choose English, Traditional Chinese, Simplified Chinese, Spanish, Russian or Ukrainian using the language dropdown. Preferences are kept only in local browser storage; changing language does not log out or erase input. Message text, names and files are not machine-translated. x32gram's own complete fallback catalog works before login and in the offline demo.
+- When connected to Telegram, the client attempts to get a small allowlist of semantically matching terms from the official Web K/shared web language pack via [langpack.getStrings](https://core.telegram.org/method/langpack.getStrings), using the existing authorized Teleproto connection. It accepts only expected plain strings, rejects formatter/control markup, and keeps the local translation for missing or unavailable terms. The complete crowdsourced packs are not bundled. Actual server-side language retrieval still needs live account testing.
+- Default Telegram sound profile uses Android send/in-chat receive and Desktop notification sounds, unmodified and attributed in [static/licenses/Telegram-sounds.md](static/licenses/Telegram-sounds.md). Sent cues play only after a successful send; new incoming sounds respect Telegram mute/silent metadata and are throttled. No sound for history retrieval or message edits.
+- Alternative Simple alerts profile uses three independent, short non-musical single-tone PCM cues. Run `python scripts/generate-cues.py` with music21 9.7.1 to regenerate; WAVs are checked in, so Python/music21 is **not** a deployment dependency.
+- Under Interface settings, change scheme/volume, preview send/receive/notification, or turn all sounds off. Audio is same-origin and plays only after browser interaction permits it. Live screen-reader, actual Telegram event and autoplay behavior testing remain necessary.

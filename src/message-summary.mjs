@@ -1,12 +1,16 @@
+import {t,getLocale} from './i18n.mjs';
+const separator=()=>getLocale().startsWith('zh')?'，':', ';
+const messageText=m=>m.serviceAction?t('服務訊息：{text}',{text:m.serviceAction}):m.text;
+const senderName=m=>m.out?t('我'):!m.sender||m.sender==='未知傳送者'?t('未知傳送者'):m.sender;
 const bytes=n=>n? n<1024?n+' B':n<1024*1024?(n/1024).toFixed(1)+' KiB':(n/1024/1024).toFixed(1)+' MiB':'';
 function when(epoch,now=new Date()){
- const t=new Date(epoch*1000);
- if(!Number.isFinite(t.getTime()))return '';
- const formatTime=t.toLocaleTimeString('zh-TW',{hour:'numeric',minute:'2-digit'});
- if(t.toDateString()===now.toDateString())return '今天 '+formatTime;
+ const date=new Date(epoch*1000);
+ if(!Number.isFinite(date.getTime()))return '';
+ const formatTime=date.toLocaleTimeString(getLocale(),{hour:'numeric',minute:'2-digit'});
+ if(date.toDateString()===now.toDateString())return t('今天 {time}',{time:formatTime});
  const yesterday=new Date(now);yesterday.setDate(now.getDate()-1);
- if(t.toDateString()===yesterday.toDateString())return '昨天 '+formatTime;
- return t.toLocaleDateString('zh-TW',{dateStyle:'medium'})+' '+formatTime;
+ if(date.toDateString()===yesterday.toDateString())return t('昨天 {time}',{time:formatTime});
+ return date.toLocaleDateString(getLocale(),{dateStyle:'medium'})+' '+formatTime;
 }
 export function messageParts(message,chat,loaded=[],now=new Date()){
  const m=message,parts=[];
@@ -15,21 +19,21 @@ export function messageParts(message,chat,loaded=[],now=new Date()){
  // Group sender, reply recipient, current message, then original message.
  // Keep the body separate from the quoted message so the reply is not mistaken for the original.
  // Do not fabricate delivery state, replies, or inferred sender names.
- if(!m.out && (chat?.type==='group'||chat?.type==='channel'))meta(m.sender||'未知傳送者');
+ if(!m.out && (chat?.type==='group'||chat?.type==='channel'))meta(senderName(m));
  const q=m.replyTo?loaded.find(x=>x.id===m.replyTo):null;
- if(m.replyTo)meta(q?'回覆 '+(q.out?'我':q.sender||'先前訊息'):'回覆先前訊息');
- if(m.forwardedFrom)meta('轉傳自 '+m.forwardedFrom);
- if(m.file)body([m.file.kind,m.file.name,bytes(m.file.size)].filter(Boolean).join('，'));
- if(m.text)body(m.text);
- if(!m.text&&!m.file)body('訊息內容');
+ if(m.replyTo)meta(q?t('回覆 {sender}',{sender:senderName(q)}):t('回覆先前訊息'));
+ if(m.forwardedFrom)meta(t('轉傳自 {sender}',{sender:m.forwardedFrom}));
+ if(m.file)body([t(m.file.kind),m.file.name,bytes(m.file.size)].filter(Boolean).join(separator()));
+ if(m.text||m.serviceAction)body(messageText(m));
+ if(!m.text&&!m.file)body(t('訊息內容'));
  if(m.replyTo){
-  const original=q?[q.file?[q.file.kind,q.file.name,bytes(q.file.size)].filter(Boolean).join('，'):'',q.text].filter(Boolean).join('，'):'';
-  meta('原始訊息：'+(original||(q?'無文字內容':'尚未載入')));
+  const original=q?[q.file?[t(q.file.kind),q.file.name,bytes(q.file.size)].filter(Boolean).join(separator()):'',messageText(q)].filter(Boolean).join(separator()):'';
+  meta(t('原始訊息：{text}',{text:original||t(q?'無文字內容':'尚未載入')}));
  }
- if(m.edited)meta('已編輯');
- if(m.restricted)meta('禁止轉傳或儲存');
- const timestamp=when(m.date,now);if(timestamp)meta((m.out?'傳送於 ':'接收於 ')+timestamp);
- if(m.read===true&&m.out&&chat?.type!=='channel')meta('已讀');
+ if(m.edited)meta(t('已編輯'));
+ if(m.restricted)meta(t('禁止轉傳或儲存'));
+ const timestamp=when(m.date,now);if(timestamp)meta(t(m.out?'傳送於 {time}':'接收於 {time}',{time:timestamp}));
+ if(m.read===true&&m.out&&chat?.type!=='channel')meta(t('已讀'));
  return parts;
 }
-export const messageSummary=(message,chat,loaded,now)=>messageParts(message,chat,loaded,now).map(p=>p.text).join('，');
+export const messageSummary=(message,chat,loaded,now)=>messageParts(message,chat,loaded,now).map(p=>p.text).join(separator());

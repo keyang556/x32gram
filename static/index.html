@@ -8,10 +8,18 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 4.1</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 5</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><div class="languagePref"><label for="language">語言</label><select id="language"><option value="auto">使用瀏覽器語言</option></select></div><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
+<details id="preferences"><summary>介面設定</summary>
+<p id="langPackStatus" role="status">本機語言包</p>
+<label for="soundScheme">音效方案</label>
+<select id="soundScheme"><option value="telegram">Telegram 官方音效</option><option value="minimal">簡潔提示音</option><option value="off">關閉音效</option></select>
+<label for="soundVolume">音量</label><input id="soundVolume" type="range" min="0" max="100" step="5" value="45">
+<div class="bar soundPreviews"><button id="previewSent" type="button">試聽傳送音效</button><button id="previewReceived" type="button">試聽接收音效</button><button id="previewNotification" type="button">試聽通知音效</button></div>
+<p>音效設定僅儲存在這個瀏覽器。</p><p id="soundStatus" role="status"></p>
+</details>
 <section id="welcome" aria-labelledby="loginTitle">
 <h2 id="loginTitle">開始使用</h2>
 <p>先用模擬聊天測試操作，不需要 Telegram 帳號。真實連線功能尚待測試，請只使用測試帳號。本站沒有後端，也不會儲存你的聊天或登入資料。</p>

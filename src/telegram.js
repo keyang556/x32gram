@@ -15,11 +15,11 @@ function normalize(m,dialog) {
   const restricted=Boolean(m.noforwards||dialog?.entity?.noforwards||m.ttlPeriod||m.media?.ttlSeconds);
   const forward=m.fwdFrom?.fromName||m.forward?.sender?.title||m.forward?.sender?.firstName||null;
   const watermark=dialog?.dialog?.readOutboxMaxId;const read=typeof watermark==='number'&&m.id<=watermark?true:undefined;
-  return {id:m.id,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,edited:!!m.editDate,file,restricted,raw:m};
+  return {id:m.id,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,text:m.message|| (m.action?'服務訊息：'+m.action.className:''),date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
-  const {apiId,apiHash,phone}=credentials;
-  const client=new TelegramClient(new MemorySession(),apiId,apiHash,{connectionRetries:2,requestRetries:2,autoReconnect:true,deviceModel:'x32gram Web (experimental)',appVersion:'0.1.0',langCode:'zh-hant',systemLangCode:'zh-hant'});
+  const {apiId,apiHash,phone,langCode='en'}=credentials;
+  const client=new TelegramClient(new MemorySession(),apiId,apiHash,{connectionRetries:2,requestRetries:2,autoReconnect:true,deviceModel:'x32gram Web (experimental)',appVersion:'0.1.0',langCode,systemLangCode:langCode});
   // No persistent login state, telemetry, or app-side server.
   try {
     await client.start({phoneNumber:()=>phone,phoneCode:(_viaApp,info)=>ask('Telegram 登入驗證碼（由 Telegram 傳送）','text'),password:()=>ask('Telegram 兩步驟驗證密碼','password'),emailAddress:()=>ask('Telegram 要求的登入電子郵件','email'),emailVerification:()=>ask('電子郵件驗證碼','text'),onError:e=>{onAuthError(e);return true}});
@@ -27,8 +27,18 @@ export async function connectTelegram(credentials,ask,onAuthError) {
   const me=await client.getMe();
   const map=new Map();
   const peer=id=>{const d=map.get(id);if(!d)throw Error('找不到聊天');return d.inputEntity};
-  function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,name:d.name||d.title||name(d.entity),unread:d.unreadCount||0,type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards}}
+  function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,name:d.name||d.title||name(d.entity),unread:d.unreadCount||0,type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,muted:Number(d.dialog?.notifySettings?.muteUntil||0)>Date.now()/1000}}
   return {demo:false,account:name(me),
+   langpack:async(langCode,keys)=>{
+    if(!Array.isArray(keys)||!keys.length)return [];
+    for(const langPack of ['webk','web']){
+     try{const result=await client.invoke(new Api.langpack.GetStrings({langPack,langCode,keys}));
+      const records=Array.from(result||[]).filter(r=>r.className==='LangPackString'&&typeof r.key==='string'&&typeof r.value==='string').map(r=>({key:r.key,value:r.value}));
+      if(records.length)return records;
+     }catch{}
+    }
+    return [];
+   },
    dialogs:async(limit)=>Array.from(await client.getDialogs({limit})).map(formatDialog),
    messages:async(id,before=0)=>Array.from(await client.getMessages(peer(id),{limit:30,...(before?{offsetId:before}:{})})).filter(m=>m?.id).map(m=>normalize(m,map.get(id))).sort((a,b)=>a.id-b.id),
    markRead:async(id,mid)=>client.markAsRead(peer(id),mid),
