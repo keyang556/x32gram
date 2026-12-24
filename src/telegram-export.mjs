@@ -1,5 +1,7 @@
 // Uses Telegram's authorized takeout API, including its security delay. Never
 // fall back to ordinary bulk history or download methods on takeout denial.
+import {normalizeMessageSpoilers} from './message-spoilers.mjs';
+import {normalizeRichMessage,richMessageText} from './rich-message.mjs';
 import {Api,utils} from 'teleproto';
 import {buildChatExport,exportOptions,EXPORT_LIMITS} from './chat-export.mjs';
 import {abortIfRequested} from './file-transfers.mjs';
@@ -63,7 +65,8 @@ export function projectTakeoutMessage(m,chat,names,selfId){
  const senderKey=from||(m.out||chat.isSelf?ownKey:chat.expectedPeer);
  const restricted=!!(chat.restricted||m.noforwards||m.ttlPeriod||m.media?.ttlSeconds||m.media?.className==='MessageMediaPaidMedia'||m.restrictionReason?.length);
  if(restricted)return {id:m.id,date:rawDate(m.date),restricted:true,out};
- return {id:m.id,date:rawDate(m.date),editedDate:rawDate(m.editDate),text:typeof m.message==='string'?m.message:'',sender:m.postAuthor||names.get(senderKey)||'',senderId:senderKey,out,
+ const rich=normalizeRichMessage(m.richMessage),safeText=normalizeMessageSpoilers(m.message,m.entities);
+ return {id:m.id,date:rawDate(m.date),editedDate:rawDate(m.editDate),text:rich?richMessageText(rich):safeText.text,spoilerRedacted:!!safeText.spoiler,sender:m.postAuthor||names.get(senderKey)||'',senderId:senderKey,out,
   serviceAction:m.action?.className||null,replyTo:m.replyTo?.replyToMsgId,forwardedFrom:m.fwdFrom?.fromName||names.get(peerKey(m.fwdFrom?.fromId))||null,media:mediaOf(m)};
 }
 function makeTakeoutFlags(chat,options){

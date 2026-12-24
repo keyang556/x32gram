@@ -43,6 +43,7 @@ export function safeExportPath(kind,id,filename){
 function messageRecord(m){
  const date=iso(m.date);
  const row={id:m.id,type:m.serviceAction?'service':'message',date:date||'',date_unixtime:date?String(m.date):'',text:String(m.text??''),text_entities:m.text?[{type:'plain',text:String(m.text)}]:[]};
+ if(m.spoilerRedacted||m.spoiler)row.spoiler_redacted=true;
  if(m.serviceAction)row.action=String(m.serviceAction);
  if(m.sender)row[m.serviceAction?'actor':'from']=String(m.sender);
  if(m.senderId)row[m.serviceAction?'actor_id':'from_id']=String(m.senderId);

@@ -1,12 +1,13 @@
+import {spoilerRanges,overlapsSpoiler} from './message-spoilers.mjs';
 // MTProto entity offsets are UTF-16 code units, exactly JavaScript slice indexes.
 // Only expose Telegram-declared URLs; never guess links from plain text or
 // render markup supplied by other users. External links open only on activation.
 export function messageLinks(text,entities=[]){
- const value=String(text??'');const result=[];
+ const value=String(text??'');const result=[],concealed=spoilerRanges(value,entities);
  for(const entity of entities||[]){
   if(!['MessageEntityUrl','MessageEntityTextUrl'].includes(entity.className))continue;
   const off=entity.offset,len=entity.length;
-  if(!Number.isInteger(off)||!Number.isInteger(len)||off<0||len<1||off+len>value.length)continue;
+  if(!Number.isInteger(off)||!Number.isInteger(len)||off<0||len<1||off+len>value.length||overlapsSpoiler(off,len,concealed))continue;
   const label=value.slice(off,off+len);
   let url;
   try{const raw=entity.className==='MessageEntityTextUrl'?entity.url:label;

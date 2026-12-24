@@ -9,6 +9,7 @@ const array=x=>Array.isArray(x)?x:[];
 const el=(tag,children=[],attrs={})=>({tag,children,...attrs});
 const note=key=>({key});
 const cls=x=>x?.className;
+const concealedTree=nodes=>nodes.some(node=>node?.key==='隱藏的劇透文字（尚未支援顯示）。'||concealedTree(node?.children||[]));
 function plain(nodes,t=x=>x){
  return nodes.map(n=>typeof n==='string'?n:n.key?t(n.key):plain(n.children||[],t)+(n.tag&&/^(h[1-6]|p|pre|li|blockquote)$/.test(n.tag)?'\n':'')).join('');
 }
@@ -47,7 +48,7 @@ export function normalizeRichMessage(raw){
   if(Object.hasOwn(INLINE,kind))return [el(INLINE[kind],nested)];
   if(kind==='TextUrl'){
    const label=plain(nested).trim(),url=x.url;
-   if(label&&typeof url==='string'&&url.length<=2048&&links.length<RICH_LIMITS.links){
+   if(!concealedTree(nested)&&label&&typeof url==='string'&&url.length<=2048&&links.length<RICH_LIMITS.links){
     const link=messageLinks(label,[{className:'MessageEntityTextUrl',offset:0,length:label.length,url}])[0];
     if(link&&!links.some(l=>l.url===link.url))links.push(link);
    }

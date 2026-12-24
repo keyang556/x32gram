@@ -1,7 +1,8 @@
+import {publicMessageText} from './message-spoilers.mjs';
 import {richMessageText} from './rich-message.mjs';
 import {t,getLocale} from './i18n.mjs';
 const separator=()=>getLocale().startsWith('zh')?'，':', ';
-const messageText=m=>m.serviceAction?t('服務訊息：{text}',{text:m.serviceAction}):m.text;
+const messageText=m=>m.serviceAction?t('服務訊息：{text}',{text:m.serviceAction}):publicMessageText(m,t);
 const senderName=m=>m.out?t('我'):!m.sender||m.sender==='未知傳送者'?t('未知傳送者'):m.sender;
 const bytes=n=>n? n<1024?n+' B':n<1024*1024?(n/1024).toFixed(1)+' KiB':(n/1024/1024).toFixed(1)+' MiB':'';
 function when(epoch,now=new Date()){
@@ -24,6 +25,7 @@ export function messageParts(message,chat,loaded=[],now=new Date()){
  const q=m.replyTo&&!m.replyOutsideChat?loaded.find(x=>x.id===m.replyTo):null;
  if(m.replyTo)meta(m.replyOutsideChat?t('原始訊息位於其他聊天室'):q?t('回覆 {sender}',{sender:senderName(q)}):t('回覆先前訊息'));
  if(m.forwardedFrom)meta(t('轉傳自 {sender}',{sender:m.forwardedFrom}));
+ if(m.groupedId)meta(t('群組附件'));
  if(m.file)body([t(m.file.kind),m.file.name,bytes(m.file.size)].filter(Boolean).join(separator()));
  if(m.rich){const preview=richMessageText(m.rich,t).replace(/\s+/g,' ').slice(0,240);body(t('豐富訊息'));if(preview)body(preview+(richMessageText(m.rich,t).length>240?'…':''));}
  else if(m.text||m.serviceAction)body(messageText(m));

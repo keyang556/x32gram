@@ -1,3 +1,8 @@
+import {createDiscoveryAdapter} from './discovery.mjs';
+import {normalizeMessageSpoilers,editedSpoilerRanges} from './message-spoilers.mjs';
+import {createBatchAdapter} from './batch-adapter.mjs';
+import {canonicalPeerId,exactDialogWrapper,boundedPeerLookup,newMessageDeduper,checkedReadback,MAX_RECONCILE_MESSAGES} from './live-sync.mjs';
+import {attachmentError,groupedAttachmentId} from './attachment-batch.mjs';
 import {normalizeRichMessage,richMessageText} from './rich-message.mjs';
 import {pinPermission,pinScopes,pinRequestOptions,pinnedPage,validPinId} from './message-pin.mjs';
 import {searchTelegramChat} from './chat-search.mjs';
@@ -15,7 +20,7 @@ import {Buffer} from 'buffer';
 import {accountUploadBytes,BIG_FILE_BYTES,uploadParts,writeDownload,abortIfRequested} from './file-transfers.mjs';
 import { TelegramClient, Api, utils, helpers, Logger } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
-import { NewMessage, Raw } from 'teleproto/events';
+import { NewMessage, EditedMessage, Raw } from 'teleproto/events';
 import {normalizeDialogStatus,dialogUpdatePatch,applyDialogPatch} from './dialog-status.mjs';
 const stringId=x=>x==null?'':String(x);
 const name=x=>x?.title || [x?.firstName,x?.lastName].filter(Boolean).join(' ') || x?.username || '未知傳送者';
@@ -33,8 +38,9 @@ function normalize(m,dialog) {
   let replyOutsideChat=false;try{if(m.replyTo?.replyToPeerId)replyOutsideChat=String(utils.getPeerId(m.replyTo.replyToPeerId))!==String(dialog?.id);}catch{replyOutsideChat=true;}
   const watermark=dialog?.dialog?.readOutboxMaxId;const read=dialog?.isUser&&!dialog?.entity?.self&&!dialog?.entity?.bot&&typeof watermark==='number'&&m.id<=watermark?true:undefined;
   const rich=normalizeRichMessage(m.richMessage);
-  const text=rich?richMessageText(rich):m.message|| (m.action?'服務訊息：'+m.action.className:'');
-  return {rich,id:m.id,pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
+  const concealed=normalizeMessageSpoilers(m.message|| (m.action?'服務訊息：'+m.action.className:''),m.entities);
+  const text=rich?richMessageText(rich):concealed.text;
+  return {rich,spoiler:rich?null:concealed.spoiler,id:m.id,groupedId:groupedAttachmentId(m.groupedId),pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;
@@ -53,6 +59,13 @@ async function connectedAdapter(client,me){
   const map=new Map(),folderInputPeers=new Map();
   const peer=id=>{const d=map.get(id);if(!d)throw Error('找不到聊天');return d.inputEntity};
   function formatDialog(d){const id=stringId(d.id);map.set(id,d);return {id,canPinMessages:pinPermission(d),channelBacked:!!d.isChannel,isSelf:id===selfId,isContact:!!(d.entity?.contact||d.entity?.mutualContact),username:d.entity?.username||'',lastDate:d.message?.date instanceof Date?Math.floor(d.message.date.getTime()/1000):Number(d.message?.date||0),canPost:d.isChannel&&!d.isGroup?!!(d.entity?.creator||d.entity?.adminRights?.postMessages):!d.entity?.left&&!d.entity?.kicked&&!d.entity?.deleted,name:d.name||d.title||name(d.entity),type:d.isChannel&&!d.isGroup?'channel':d.isGroup?'group':'user',restricted:!!d.entity?.noforwards,...normalizeDialogStatus(d)}}
+  const getDialogSnapshot=boundedPeerLookup(async(id,inputSource)=>{
+   const input=typeof inputSource==='function'?await inputSource():inputSource||map.get(id)?.inputEntity;
+   if(!input||canonicalPeerId(input,utils.getPeerId,selfId)!==id)return null;
+   const result=await client.invoke(new Api.messages.GetPeerDialogs({peers:[new Api.InputDialogPeer({peer:input})]}));
+   const d=exactDialogWrapper(result,input,id,utils.getPeerId,selfId);
+   return d?formatDialog(d):null;
+  });
   const deletionDialog=id=>{const d=map.get(id),e=d?.entity;
    return d?{isSelf:String(id)===selfId,isChannel:!!d.isChannel,isGroup:!!d.isGroup,isBot:!!e?.bot,canModerate:!!(e?.creator||e?.adminRights?.deleteMessages)}:null;
   };
@@ -67,7 +80,35 @@ async function connectedAdapter(client,me){
    search:({marker,limit})=>client.getMessages(new Api.InputPeerSelf(),{search:marker,filter:new Api.InputMessagesFilterDocument(),limit}),
    download:message=>client.downloadMedia(message)
   });
+  // For browser Files above 10 MiB, feed Teleproto its native bounded sliced
+  // InputFileBig, rather than loading the whole File into an ArrayBuffer.
+  async function uploadAttachment(file,progress,signal){
+   if(attachmentError([file],uploadLimit))throw Error('FILE_SIZE_INVALID');
+   abortIfRequested(signal);
+   if(file.size>BIG_FILE_BYTES){
+    const fileId=helpers.generateRandomLong(true),dcId=client.session.dcId;
+    const parts=await uploadParts(file,(filePart,fileTotalParts,bytes)=>
+     client._files.run('upload',dcId,()=>new Api.upload.SaveBigFilePart({fileId,filePart,fileTotalParts,bytes:Buffer.from(bytes)}),signal),
+     {maxBytes:uploadLimit,progress,signal});
+    return new Api.InputFileBig({id:fileId,parts,name:file.name});
+   }
+   const callback=v=>{callback.isCanceled=!!signal?.aborted;progress(v);};
+   const cancel=()=>{callback.isCanceled=true};signal?.addEventListener('abort',cancel,{once:true});
+   try{const input=await client.uploadFile({file,onProgress:callback,workers:2});abortIfRequested(signal);return input;}
+   finally{signal?.removeEventListener('abort',cancel);}
+  }
+  const uploadedDocument=(file,input)=>new Api.InputMediaUploadedDocument({
+   file:input,forceFile:true,mimeType:file.type||'application/octet-stream',
+   attributes:[new Api.DocumentAttributeFilename({fileName:file.name})]
+  });
+  function verifyAttachment(id,row){
+   if(!Number.isSafeInteger(row?.id)||row.id<=0||!row.peerId||String(utils.getPeerId(row.peerId))!==String(id)||!row.media?.document)throw Error('ATTACHMENT_SEND_UNCONFIRMED');
+   return normalize(row,map.get(id));
+  }
+  function attachmentReply(replyTo){return replyTo?new Api.InputReplyToMessage({replyToMsgId:replyTo}):undefined;}
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
+   ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),
+   ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
    sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},
    langpack:async(langCode,keys)=>{
     if(!Array.isArray(keys)||!keys.length)return [];
@@ -185,7 +226,61 @@ async function connectedAdapter(client,me){
     const rows=Array.from(await client.getMessages(peer(id),{offsetId:mid+1,limit:30})).filter(m=>m?.id&&samePeer(m)).map(m=>normalize(m,d));
     const window=boundedReplyContext(rows,mid);if(!window)throw Error('MESSAGE_NOT_AVAILABLE');return window;
    },
-   markRead:async(id,mid)=>client.markAsRead(peer(id),mid),
+   markRead:async(id,mid)=>{
+    if(!Number.isInteger(mid)||mid<=0)throw Error('READ_TARGET_INVALID');
+    if(await client.markAsRead(peer(id),mid)===false)return false;
+    // Fetch the authoritative unread count when possible; never assume that
+    // focusing an older message acknowledges the entire unread backlog.
+    return {dialog:await getDialogSnapshot(id)};
+   },
+   reconcileMessages:async(id,ids)=>{
+    const d=map.get(id),requested=[...new Set(ids)].filter(m=>Number.isInteger(m)&&m>0).slice(-MAX_RECONCILE_MESSAGES);
+    if(!d||!requested.length)return {updated:[],deleted:[]};
+    // The high-level iterator converts MessageEmpty to undefined, losing the
+    // ID. Use bounded raw calls so only explicit empties are treated as deleted.
+    const input=peer(id),updated=[],deleted=[];
+    for(let i=0;i<requested.length;i+=100){
+     const batch=requested.slice(i,i+100),inputIds=batch.map(id=>new Api.InputMessageID({id}));
+     const result=await client.invoke(d.isChannel?new Api.channels.GetMessages({channel:utils.getInputChannel(input),id:inputIds}):new Api.messages.GetMessages({id:inputIds}));
+     const checked=checkedReadback(result.messages,batch,id,utils.getPeerId,selfId);
+     const entities=new Map([...(result.users||[]),...(result.chats||[])].map(e=>[utils.getPeerId(e),e]));
+     for(const m of checked.updated){m._finishInit?.(client,entities,input);m._entities=entities;updated.push(normalize(m,d));}
+     deleted.push(...checked.deleted);
+    }
+    return {updated,deleted};
+   },
+   sendAttachment:async(id,file,text,replyTo,progress,signal,commit)=>{
+    const target=peer(id),input=await uploadAttachment(file,progress,signal);
+    const request=new Api.messages.SendMedia({peer:target,media:uploadedDocument(file,input),
+     message:text,entities:[],replyTo:attachmentReply(replyTo),randomId:helpers.generateRandomLong(true)});
+    abortIfRequested(signal);commit();
+    const result=await client.invoke(request);
+    return verifyAttachment(id,client._getResponseMessage(request,result,target));
+   },
+   sendAttachmentGroup:async(id,files,text,replyTo,progress,signal,commit)=>{
+    if(attachmentError(files,uploadLimit)||files.length<2)throw Error('FILE_GROUP_INVALID');
+    const target=peer(id),size=files.reduce((n,f)=>n+f.size,0),multiMedia=[];
+    let completed=0;
+    // Each UploadMedia converts a temporary file into a server-side document.
+    // It does not send a chat message. Only SendMultiMedia commits the album.
+    for(const [i,file] of files.entries()){
+     const upload=await uploadAttachment(file,v=>progress((completed+v*file.size)/size),signal);
+     abortIfRequested(signal);
+     const media=await client.invoke(new Api.messages.UploadMedia({peer:target,media:uploadedDocument(file,upload)}));
+     abortIfRequested(signal);
+     if(media?.className!=='MessageMediaDocument'||media.document?.className!=='Document')throw Error('FILE_GROUP_MEDIA_INVALID');
+     multiMedia.push(new Api.InputSingleMedia({
+      media:new Api.InputMediaDocument({id:utils.getInputDocument(media.document)}),
+      randomId:helpers.generateRandomLong(true),message:i===0?text:'',entities:[]
+     }));
+     completed+=file.size;progress(completed/size);
+    }
+    const request=new Api.messages.SendMultiMedia({peer:target,multiMedia,replyTo:attachmentReply(replyTo)});
+    abortIfRequested(signal);commit();
+    const result=await client.invoke(request),rows=client._getResponseMessage(multiMedia.map(m=>m.randomId),result,target);
+    if(!Array.isArray(rows)||rows.length!==files.length)throw Error('FILE_GROUP_UNCONFIRMED');
+    return rows.map(row=>verifyAttachment(id,row));
+   },
    send:async(id,text,file,replyTo,progress,signal)=>{
     if(!file)return normalize(await client.sendMessage(peer(id),{message:text,replyTo,formattingEntities:[]}),map.get(id));
     abortIfRequested(signal);
@@ -218,7 +313,13 @@ async function connectedAdapter(client,me){
     return normalize(await client.sendFile(peer(id),{file,caption:'',replyTo,voiceNote:true,forceDocument:false,
      formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeAudio({duration:prepared.duration,voice:true})]}),map.get(id));
    },
-   edit:async(id,mid,text)=>normalize(await client.editMessage(peer(id),{message:mid,text,formattingEntities:[]}),map.get(id)),
+   edit:async(id,mid,text,{keepSpoiler=false}={})=>{
+    const input=peer(id),original=Array.from(await client.getMessages(input,{ids:[mid]})).find(m=>m?.className==='Message'&&m.id===mid&&m.peerId&&String(utils.getPeerId(m.peerId))===String(id));
+    if(!original?.out||original.richMessage)throw Error('MESSAGE_EDIT_NOT_ALLOWED');
+    const ranges=editedSpoilerRanges({originalText:original.message,entities:original.entities,newText:text,keepSpoiler});
+    const formattingEntities=ranges.map(([offset,end])=>new Api.MessageEntitySpoiler({offset,length:end-offset}));
+    return normalize(await client.editMessage(input,{message:mid,text,formattingEntities}),map.get(id));
+   },
    deleteOptions:(id,m)=>{const d=deletionDialog(id);return d?deletionScopes(m,d):[];},
    remove:async(id,message,scope)=>{
     const dialog=deletionDialog(id);if(!dialog||!deletionScopes(message,dialog).includes(scope))throw Error('MESSAGE_DELETE_NOT_ALLOWED');
@@ -245,31 +346,91 @@ async function connectedAdapter(client,me){
    sponsors:async(id)=>{const res=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id)}));return res.messages||[];},
    viewSponsor:async(ad)=>client.invoke(new Api.messages.ViewSponsoredMessage({randomId:ad.randomId})),
    clickSponsor:async(ad)=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId})),
-   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted)=>{const event=new NewMessage({});const fn=e=>{const id=stringId(e.chatId);if(map.has(id))onMessage(id,normalize(e.message,map.get(id)));};
-    // Pinned, muted and read states can change on another signed-in client.
-    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping]});
+   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onReconcile}={})=>{
+    let active=true,disconnected=false;
+    const isFresh=newMessageDeduper();
+    const event=new NewMessage({}),editEvent=new EditedMessage({});
+    const fn=async e=>{
+     const id=stringId(e.chatId),m=e.message;
+     if(!id||!m?.id||canonicalPeerId(m.peerId,utils.getPeerId,selfId)!==id)return;
+     let d=map.get(id),freshSnapshot=null;
+     if(!d?.dialog){
+      freshSnapshot=await getDialogSnapshot(id,()=>d?.inputEntity||e.inputChat||e.getInputChat());
+      if(!active)return;
+      d=map.get(id);
+      if(!freshSnapshot||!d){onReconcile?.('dialogs');return;}
+     }
+     if(!active||!isFresh(id,m.id))return;
+     const normalized=normalize(m,d);
+     // Keep the adapter's known dialog top current independently of the UI.
+     // When server lookup already included this message, do not recount it.
+     const oldTop=d.dialog?.topMessage||d.message?.id||0;
+     if(m.id>oldTop){
+      d.message=m;
+      if(d.dialog){d.dialog.topMessage=m.id;
+       if(!m.out&&m.id>(d.dialog.readInboxMaxId||0))d.dialog.unreadCount=(d.dialog.unreadCount||0)+1;}
+     }
+     onMessage?.(id,normalized,{dialog:freshSnapshot||formatDialog(d),authoritative:!!freshSnapshot});
+    };
+    const onEdited=e=>{
+     const id=stringId(e.chatId),d=map.get(id),m=e.message;
+     if(!active||!d||!m?.id||canonicalPeerId(m.peerId,utils.getPeerId,selfId)!==id)return;
+     if(d.message?.id===m.id)d.message=m;
+     onEdit?.(id,normalize(m,d));
+    };
+    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages]});
     const onRaw=u=>{
+      if(!active)return;
       if(u.className==='UpdateDeleteMessages'||u.className==='UpdateDeleteChannelMessages'){
        const channelId=u.className==='UpdateDeleteChannelMessages'?stringId(utils.getPeerId(new Api.PeerChannel({channelId:u.channelId}))):null;
        if(channelId!=='')onDeleted?.({channelId,ids:validDeletedIds(u.messages)});return;
       }
+      if(['UpdateDialogFilter','UpdateDialogFilters','UpdateDialogFilterOrder'].includes(u.className)){onReconcile?.('folders');return;}
+      if(u.className==='UpdateFolderPeers'){
+       for(const f of (u.folderPeers||[]).slice(0,100)){
+        const id=canonicalPeerId(f.peer,utils.getPeerId,selfId),d=map.get(id);
+        if(!d||![0,1].includes(f.folderId))continue;
+        d.archived=f.folderId===1;if(d.dialog)d.dialog.folderId=f.folderId||undefined;
+        onDialogPatch?.(id,{archived:d.archived});
+       }
+       onReconcile?.('dialogs');return;
+      }
+      if(u.className==='UpdatePinnedDialogs'){onReconcile?.('dialogs');return;}
+      if(u.className==='UpdatePinnedMessages'||u.className==='UpdatePinnedChannelMessages'){
+       const rawPeer=u.channelId?new Api.PeerChannel({channelId:u.channelId}):u.peer;
+       const id=canonicalPeerId(rawPeer,utils.getPeerId,selfId);
+       if(id)onPinned?.(id,validDeletedIds(u.messages),!!u.pinned);
+       return;
+      }
       const typing=typingUpdate(u,selfId);
-      if(typing){try{const peer=typing.type==='user'?new Api.PeerUser({userId:u.userId}):typing.type==='chat'?new Api.PeerChat({chatId:u.chatId}):new Api.PeerChannel({channelId:u.channelId});const id=stringId(utils.getPeerId(peer));if(map.has(id))onTyping?.(id);}catch{}return;}
+      if(typing){try{const peer=typing.type==='user'?new Api.PeerUser({userId:typing.userId}):typing.type==='chat'?new Api.PeerChat({chatId:typing.chatId}):new Api.PeerChannel({channelId:typing.channelId});const id=stringId(utils.getPeerId(peer));if(map.has(id))onTyping?.(id);}catch{}return;}
       const patch=dialogUpdatePatch(u);if(!patch)return;
       try{
        const rawPeer=u.channelId?new Api.PeerChannel({channelId:u.channelId}):u.peer?.peer||u.peer;
-       const id=stringId(utils.getPeerId(rawPeer)),dialog=map.get(id);
-       if(!dialog)return;
+       const id=canonicalPeerId(rawPeer,utils.getPeerId,selfId),dialog=map.get(id);
+       if(!dialog){onReconcile?.('dialogs');return;}
        if(dialog.dialog&&Object.hasOwn(patch,'readOutboxMaxId'))applyDialogPatch(dialog.dialog,{readOutboxMaxId:patch.readOutboxMaxId});
-       if(dialog.dialog&&Object.hasOwn(patch,'readInboxMaxId'))applyDialogPatch(dialog.dialog,{readInboxMaxId:patch.readInboxMaxId});
+       if(dialog.dialog&&Object.hasOwn(patch,'readInboxMaxId')){
+        if(applyDialogPatch(dialog.dialog,{readInboxMaxId:patch.readInboxMaxId})||dialog.dialog.readInboxMaxId===patch.readInboxMaxId){
+         if(Number.isInteger(patch.unread))dialog.dialog.unreadCount=patch.unread;
+        }
+       }
        if(dialog.dialog&&u.className==='UpdateNotifySettings')dialog.dialog.notifySettings=u.notifySettings;
        if(dialog.dialog&&Object.hasOwn(patch,'unreadMark'))dialog.dialog.unreadMark=patch.unreadMark;
-       if(Object.hasOwn(patch,'pinned'))dialog.pinned=patch.pinned;
+       if(Object.hasOwn(patch,'pinned')){dialog.pinned=patch.pinned;if(dialog.dialog)dialog.dialog.pinned=patch.pinned;}
        onDialogPatch?.(id,patch);
-      }catch{} // unknown/unloaded peers do not change state
+       if(u.className==='UpdateDialogPinned')onReconcile?.('dialogs');
+      }catch{}
     };
-    client.addEventHandler(fn,event);client.addEventHandler(onRaw,raw);
-    return ()=>{client.removeEventHandler(fn,event);client.removeEventHandler(onRaw,raw);};
+    client.addEventHandler(fn,event);client.addEventHandler(onEdited,editEvent);client.addEventHandler(onRaw,raw);
+    // Teleproto's update manager emits a gap when some edits or deletes cannot
+    // be recovered. Reconnection also triggers a bounded no-focus reconciliation.
+    const stopConnection=client.updates.on('connectionState',u=>{
+     if(u.state!==1)disconnected=true;
+     else if(disconnected){disconnected=false;onReconcile?.('all');}
+    },{independent:true});
+    const stopGap=client.updates.on('gap',()=>onReconcile?.('all'),{independent:true});
+    return ()=>{active=false;client.removeEventHandler(fn,event);client.removeEventHandler(onEdited,editEvent);client.removeEventHandler(onRaw,raw);stopConnection();stopGap();};
    },
    logout:async()=>{try{await calls.destroy();await client.invoke(new Api.auth.LogOut());}finally{await client.disconnect();}}
   };
