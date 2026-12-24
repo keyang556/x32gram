@@ -1,3 +1,4 @@
+import {callCueForTransition} from '../sounds.mjs';
 import {callFingerprint} from './emoji-table.mjs';
 
 export const TERMINAL_CALL_PHASES = Object.freeze(['idle','ended','error']);
@@ -20,7 +21,7 @@ const phaseKey={incoming:'語音來電：{name}',dialing:'正在撥打 {name}',r
 // engine. This is never used for a logged-in Telegram account.
 export function demoCallController(getName){
  let timer,listener=new Set(),state={phase:'idle',enabled:false,available:true,peerId:null,peerName:'',muted:false,remoteStream:null};
- const emit=patch=>{state={...state,...patch};for(const f of listener)f({...state});};
+ const emit=patch=>{state={...state,endReason:undefined,...patch};for(const f of listener)f({...state});};
  const active=()=>isOngoingCall(state.phase);
  const complete=()=>{clearTimeout(timer);emit({phase:'ended',remoteStream:null,muted:false,emojiIndices:undefined})};
  const connect=()=>{emit({phase:'connecting'});timer=setTimeout(()=>emit({phase:'active',emojiIndices:[0,80,160,240]}),350)};
@@ -37,13 +38,13 @@ export function demoCallController(getName){
 export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,shouldRing=()=>true,notifyIncoming,onError,readPreference,writePreference}){
  const enabled=$('callEnabled'),settingStatus=$('callSettingStatus'),dial=$('voiceCall'),panel=$('callPanel'),status=$('callStatus'),focus=$('focusCall'),demoIncoming=$('demoIncomingCall'),audio=$('callAudio'),fingerprint=$('callFingerprint'),emojiList=$('callEmojis');
  const accept=$('callAccept'),decline=$('callDecline'),hangup=$('callHangup'),mute=$('callMute'),play=$('callPlayAudio'),dismiss=$('callDismiss');
- let ctrl=null,unsubscribe=null,isDemo=false,state={phase:'idle',enabled:false,available:false},dismissed=false,ringTimer=null,audioBlocked=false,epoch=0,pending=false,actionPending=false;
+ let ctrl=null,unsubscribe=null,isDemo=false,state={phase:'idle',enabled:false,available:false},dismissed=false,audioBlocked=false,callSoundBlocked=false,epoch=0,pending=false,actionPending=false;
  const setText=(el,value)=>{if(el.textContent!==value)el.textContent=value;};
  const show=(el,yes)=>{el.hidden=!yes;};
  const getName=()=>isDemo?t(state.peerName||'測試好友'):state.peerName||getChat()?.name||t('聊天');
  const phase=()=>state.phase||'idle';
  const available=()=>!!(ctrl?.available&&state.available!==false);
- function stopRing(){if(ringTimer!==null){clearInterval(ringTimer);ringTimer=null;sounds.stop()}}
+ function stopRing(){sounds.stopCall();callSoundBlocked=false;}
  function stopAudio(){try{audio.pause();audio.srcObject=null}catch{}audioBlocked=false;}
  function render(){
   const ongoing=isOngoingCall(phase()),controls=callControls(phase()),chat=getChat(),pname=getName();
@@ -57,9 +58,9 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
   const wasFocused=panel.contains(document.activeElement);
   show(panel,showPanel);show(focus,showPanel);if($('settingsOpenCall'))show($('settingsOpenCall'),showPanel);
   show($('callDemoLabel'),isDemo&&showPanel);
-  if(showPanel)setText(status,t(phaseKey[phase()]||'語音通話',{name:pname}));
+  if(showPanel)setText(status,t(state.endReason==='busy'&&phase()==='ended'?'對方忙線中':phaseKey[phase()]||'語音通話',{name:pname}));
   else setText(status,'');
-  show(accept,controls.incoming);show(decline,controls.incoming);show(hangup,controls.hangup);show(mute,controls.mute);show(dismiss,controls.dismiss);show(play,audioBlocked&&!!state.remoteStream);
+  show(accept,controls.incoming);show(decline,controls.incoming);show(hangup,controls.hangup);show(mute,controls.mute);show(dismiss,controls.dismiss);show(play,audioBlocked&&!!state.remoteStream);show($('callRetrySound'),callSoundBlocked&&showPanel);setText($('callSoundStatus'),callSoundBlocked&&showPanel?t('瀏覽器阻擋通話提示音。可按播放通話提示音。'):'');
   accept.disabled=actionPending;decline.disabled=actionPending;hangup.disabled=false;mute.disabled=actionPending;
   mute.setAttribute('aria-pressed',String(!!state.muted));setText(mute,t('麥克風靜音'));
   const symbols=callFingerprint(state.emojiIndices,getLocale());
@@ -92,12 +93,12 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
   const prior=phase(),stream=state.remoteStream,wasDialFocused=document.activeElement===dial;
   state={...state,...next};
   const current=phase();if(current!==prior)onPhase?.(current);if(current!=='idle'&&current!==prior)dismissed=false;
-  if(current!=='incoming')stopRing();
+  const cue=callCueForTransition(prior,current,state.endReason);
+  if(cue===null)stopRing();else if(cue!==undefined)sounds.setCallCue(cue,{allowed:shouldRing,onBlocked:value=>{callSoundBlocked=value;render()}});
   if(prior!=='incoming'&&current==='incoming'){
-   if(shouldRing())sounds.play('notification');
-   ringTimer=setInterval(()=>{if(phase()==='incoming'){if(shouldRing())sounds.play('notification')}else stopRing()},3500);
    if(!isDemo)notifyIncoming?.(()=>phase()==='incoming'&&!!state.enabled);
   }
+  if(current==='active'&&callSoundBlocked)stopRing();
   if(TERMINAL_CALL_PHASES.includes(current))stopAudio();
   else if(state.remoteStream&&state.remoteStream!==stream){audio.srcObject=state.remoteStream;void playAudio();}
   render();
@@ -135,7 +136,7 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
  dial.addEventListener('click',()=>{const chat=getChat();if(chat)void act('dial',chat.id)});
  accept.addEventListener('click',()=>void act('accept'));decline.addEventListener('click',()=>void act('decline'));
  hangup.addEventListener('click',()=>void act('hangup'));mute.addEventListener('click',()=>void act('setMuted',!state.muted));
- play.addEventListener('click',()=>void playAudio());demoIncoming.addEventListener('click',()=>void act('simulateIncoming'));
+ play.addEventListener('click',()=>void playAudio());$('callRetrySound').addEventListener('click',()=>void sounds.retryCall());demoIncoming.addEventListener('click',()=>void act('simulateIncoming'));
  dismiss.addEventListener('click',()=>{dismissed=true;render()});
  focus.addEventListener('click',()=>{if(!panel.hidden)status.focus()});
  window.addEventListener('pagehide',()=>{if(ctrl&&isOngoingCall(phase())){try{Promise.resolve(ctrl.hangup()).catch(()=>{})}catch{}stopRing();stopAudio();}});

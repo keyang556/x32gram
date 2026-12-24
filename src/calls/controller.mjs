@@ -70,7 +70,7 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  function snapshot(s,phase,patch={}){
   if(!matches(s))return;
   s.phase=phase;
-  emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,error:undefined,...patch});
+  emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,error:undefined,endReason:undefined,...patch});
  }
  function newSession(peerId,peerName,outgoing){
   const s={peerId:String(peerId),peerName:String(peerName||peerId),outgoing,phase:'idle',muted:false,closed:false,pendingUpdates:[],pendingSignals:[],signalBytes:0,queuedPackets:0,updateChain:Promise.resolve(),signalChain:Promise.resolve(),packetChain:Promise.resolve()};
@@ -96,10 +96,10 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
   stopStream(s.mic);s.mic=undefined;stopStream(s.remoteStream);s.remoteStream=undefined;
   s.pendingUpdates=[];s.pendingSignals=[];s.signalBytes=0;s.emojiIndices=undefined;s.commitment?.fill(0);s.commitment=undefined;
  }
- async function finish(s,phase='ended',error,why){
+ async function finish(s,phase='ended',error,why,endReason){
   if(s.closed)return;
   localClose(s);
-  if(current===s){current=null;emit({phase,peerId:s.peerId,peerName:s.peerName,muted:false,emojiIndices:undefined,remoteStream:undefined,error});}
+  if(current===s){current=null;emit({phase,peerId:s.peerId,peerName:s.peerName,muted:false,emojiIndices:undefined,remoteStream:undefined,error,endReason});}
   if(why)await discard(s,why);
  }
  function fail(s,error='CALL_FAILED'){if(matches(s))void finish(s,'error',error,'disconnect');}
@@ -181,7 +181,7 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  async function processCallUpdate(s,c){
   if(!matches(s))return;
   if(c instanceof Api.PhoneCallDiscarded){
-   if(s.callId!==undefined&&same(c.id,s.callId))await finish(s,'ended');
+   if(s.callId!==undefined&&same(c.id,s.callId))await finish(s,'ended',undefined,undefined,c.reason instanceof Api.PhoneCallDiscardReasonBusy?'busy':undefined);
    return;
   }
   if(!validateIdentity(s,c,selfId))return;
@@ -231,7 +231,7 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
   if(!(update instanceof Api.UpdatePhoneCall))return;
   const c=update.phoneCall,s=current;
   if(s){
-   if(c instanceof Api.PhoneCallDiscarded&&s.callId!==undefined&&same(s.callId,c.id)){void finish(s,'ended');return;}
+   if(c instanceof Api.PhoneCallDiscarded&&s.callId!==undefined&&same(s.callId,c.id)){void finish(s,'ended',undefined,undefined,c.reason instanceof Api.PhoneCallDiscardReasonBusy?'busy':undefined);return;}
    // A discarded placeholder can occur before the request response.
    if(c instanceof Api.PhoneCallDiscarded&&s.callId===undefined&&s.outgoing&&s.pendingUpdates.length<8){s.pendingUpdates.push(c);return;}
    void queueUpdate(s,c);return;
@@ -288,7 +288,7 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
     const result=await client.invoke(new Api.phone.AcceptCall({peer:callPeer(s),gB:Buffer.from(h.publicB()),protocol:protocol()}));
     const c=result?.phoneCall;
     if(!matches(s))return;
-    if(c instanceof Api.PhoneCallDiscarded){if(same(c.id,s.callId))await finish(s,'ended');return;}
+    if(c instanceof Api.PhoneCallDiscarded){if(same(c.id,s.callId))await finish(s,'ended',undefined,undefined,c.reason instanceof Api.PhoneCallDiscardReasonBusy?'busy':undefined);return;}
     if(!validateIdentity(s,c,selfId)||!(c instanceof Api.PhoneCallAccepted||c instanceof Api.PhoneCall))throw Error('CALL_PROTOCOL_INVALID');
     if(c instanceof Api.PhoneCall)void queueUpdate(s,c);
    }catch(e){fail(s,safeError(e));}

@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 11
+# x32gram — 0.1.0 alpha 12
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -143,3 +143,7 @@ Privacy and local storage is accessible before login and from Settings → Priva
 ## 設定備份與隱私（Alpha 11）
 
 在「設定 → 資料和儲存空間」可匯出、匯入設定檔，或主動備份到自己的「我的收藏」及還原。只包含語言、版面、音效，不包含登入金鑰、帳密、聊天、裝置權限；不會背景同步或自動上傳。備份文件附有 x32gram 的說明，還原前會確認是否套用。登入前及「設定 → 隱私和安全」可閱讀本機儲存說明。沒有強制 Cookie 彈窗，保持登入預設關閉，其他選用功能由使用者各自選擇。
+
+## Alpha 12: call sounds
+
+The Telegram sound scheme uses the five official Desktop one-to-one call cues with their source and license notices. Incoming and outgoing ring until their phase changes; connecting, busy and call end are one-shot cues (network errors use end, not busy). The simple sound profile uses edited/reused existing x32gram cues. Settings → Notifications and Sounds includes previews of all five; scheme, volume and Off apply to both message and call audio. The browser may prevent unsolicited audio before interaction, in which case the call panel offers an explicit Play call sound control; no microphone or notification permission is requested to preview a sound. Group calls are not implemented.

@@ -55,12 +55,12 @@ const sounds=createSoundPlayer();
 let soundSettings;try{soundSettings=normalizeSoundSettings(JSON.parse(readPreference('sounds','{}')))}catch{soundSettings=normalizeSoundSettings()}
 function updateSounds(){
  $('soundScheme').value=soundSettings.scheme;$('soundVolume').value=String(Math.round(soundSettings.volume*100));
- $('soundVolume').setAttribute('aria-valuetext',$('soundVolume').value+'%');sounds.configure(soundSettings);for(const id of ['previewSent','previewReceived','previewNotification'])$(id).disabled=soundSettings.scheme==='off'||soundSettings.volume===0;
+ $('soundVolume').setAttribute('aria-valuetext',$('soundVolume').value+'%');sounds.configure(soundSettings);for(const id of ['previewSent','previewReceived','previewNotification','previewCallIncoming','previewCallOutgoing','previewCallConnecting','previewCallBusy','previewCallEnd'])$(id).disabled=soundSettings.scheme==='off'||soundSettings.volume===0;
 }
 updateSounds();
 $('soundScheme').addEventListener('change',()=>{soundSettings=normalizeSoundSettings({...soundSettings,scheme:$('soundScheme').value});updateSounds();writePreference('sounds',JSON.stringify(soundSettings));$('soundStatus').textContent=t('設定已儲存')});
 $('soundVolume').addEventListener('input',()=>{soundSettings=normalizeSoundSettings({...soundSettings,volume:Number($('soundVolume').value)/100});updateSounds();writePreference('sounds',JSON.stringify(soundSettings));});
-for(const [id,event] of [['previewSent','sent'],['previewReceived','received'],['previewNotification','notification']])$(id).addEventListener('click',async()=>{$('soundStatus').textContent='';if(!await sounds.play(event,{preview:true}))$('soundStatus').textContent=t('播放音效失敗。請確認瀏覽器沒有阻擋音訊。')});
+for(const [id,event] of [['previewSent','sent'],['previewReceived','received'],['previewNotification','notification'],['previewCallIncoming','call_incoming'],['previewCallOutgoing','call_outgoing'],['previewCallConnecting','call_connecting'],['previewCallBusy','call_busy'],['previewCallEnd','call_end']])$(id).addEventListener('click',async()=>{$('soundStatus').textContent='';if(!await sounds.play(event,{preview:true}))$('soundStatus').textContent=t('播放音效失敗。請確認瀏覽器沒有阻擋音訊。')});
 // Browser permission is requested only when the user explicitly checks this control.
 const browserNotifications=createBrowserNotifications();
 const enableNotificationControl=$('browserNotificationEnabled'),testNotificationControl=$('testBrowserNotification');
