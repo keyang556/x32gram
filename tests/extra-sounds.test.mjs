@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {typingUpdate,eligibleTypingSound} from '../src/typing-sound.mjs';
-import {normalizeSoundSettings,createSoundPlayer} from '../src/sounds.mjs';
+import {normalizeSoundSettings,createSoundPlayer,soundPreset,soundPath,SOUND_EVENTS} from '../src/sounds.mjs';
 const action={className:'SendMessageTypingAction'};
 test('remote typing limited to actual peer action and no self/topic',()=>{
  assert.deepEqual(typingUpdate({className:'UpdateUserTyping',userId:22,action},11),{type:'user',id:'22'});
@@ -19,6 +19,13 @@ test('new cues opt-in and typing separate five second throttle',async()=>{
  assert.ok(await player.play('typing'));all.at(-1).onended();assert.equal(await player.play('typing'),false);now=5000;assert.ok(await player.play('typing'));
  assert.ok(await player.play('voice_end'));assert.match(all.at(-1).path,/send_voice_message/);assert.ok(await player.play('voice_cancel'));
  assert.equal(await player.play('typing'),false);
+});
+test('x32 preset covers every event with its own cue; saved Off choices stay off',()=>{
+ const preset=soundPreset('x32'),paths=SOUND_EVENTS.map(e=>soundPath({choices:preset},e));
+ assert.ok(SOUND_EVENTS.every(e=>preset[e]==='x32'));assert.equal(new Set(paths).size,SOUND_EVENTS.length);
+ assert.equal(soundPath({choices:preset},'call_error'),'sounds/x32/call_error.wav');
+ const saved=normalizeSoundSettings({scheme:'x32',choices:{...preset,typing:'off',voice_start:'off'}});
+ assert.equal(saved.choices.typing,'off');assert.equal(saved.choices.voice_start,'off');assert.equal(saved.scheme,'custom');
 });
 test('pre-capture cue awaits completion or interruption',async()=>{
  let all=[];class FakeAudio{constructor(path){this.path=path;all.push(this)}pause(){this.paused=true}async play(){}}

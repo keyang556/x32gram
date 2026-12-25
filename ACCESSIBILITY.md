@@ -158,3 +158,9 @@ Compared UnigramPlus Ctrl+R and Ctrl+D source behavior; Ctrl+R starts and stops-
 The custom sound preset is now named x32 in every supported locale, including the preset selector and the nine applicable per-event options. Native labels/controls and keyboard/focus behavior remain unchanged; targeted forms review used the pinned Community-Access accessibility-agents revision a538edc9edfb98cdd8bae96d6b79542874b478f7. The source scheme and eight WAV paths are named x32. All eight files match their previous Git blob hashes exactly; no audio was composed or regenerated. Old minimal preference IDs and v1/2/3 backup choices migrate to x32; the build emits a compatibility copy at the old URLs for previously opened clients. Other settings remain unchanged.
 
 177/177 unit tests and the production build pass. Chromium offline demo checked migration and displayed x32 in all six locales, nine explicit sound previews using new asset URLs with muted output, and desktop/narrow viewports. Headless WPE WebKit checked migration and labels at both widths. Tagged axe WCAG checks reported zero violations in those settings states and no uncaught page errors. Physical assistive technology/audio output and live Telegram were not tested.
+
+## x32 sound cues (2026-12-25, after Alpha 22)
+
+The x32 preset now has its own cue for all 13 sound events, adding remote typing, voice recording start, stop and cancel, and call failure. The existing native selects and preview buttons gain an x32 option; markup, labels, keyboard and focus behavior are unchanged. Applying the x32 preset turns on the typing and recording cues; saved Off choices remain Off.
+
+Unit tests and the production build were run. The accessibility-agents guidance was not consulted for this change. The offline demo, axe-core, keyboard navigation, screen readers and audible output were not tested, including whether cues mask speech.
