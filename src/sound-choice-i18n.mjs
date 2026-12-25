@@ -1,6 +1,6 @@
 export const soundChoiceRows=`音效預設（一次套用全部）|Sound preset (apply to all)|音效预设（一次应用全部）|Preajuste de sonido (aplicar a todos)|Набор звуков (применить ко всем)|Набір звуків (застосувати до всіх)
 Telegram 官方預設|Telegram official defaults|Telegram 官方默认|Sonidos oficiales predeterminados de Telegram|Официальные звуки Telegram по умолчанию|Офіційні звуки Telegram за замовчуванням
-x32gram 音效|x32gram sounds|x32gram 音效|Sonidos de x32gram|Звуки x32gram|Звуки x32gram
+x32|x32|x32|x32|x32|x32
 自訂組合|Custom combination|自定义组合|Combinación personalizada|Пользовательская комбинация|Власна комбінація
 每個事件可獨立選擇音效。只有該平台實際提供的音效才會列出。|Choose a sound independently for each event. Only bundled platform sounds are listed.|每个事件可独立选择音效。只有该平台实际提供的音效才会列出。|Elige un sonido para cada evento. Solo se muestran los sonidos incluidos en la plataforma.|Выбирайте звук отдельно для каждого события. Доступны только звуки, входящие в комплект платформы.|Вибирайте звук окремо для кожної події. Доступні лише звуки, що входять до комплекту платформи.
 音效設定預設儲存在此瀏覽器，也可手動備份。|Sound preferences are stored in this browser by default and can be backed up manually.|音效设置默认存储在此浏览器，也可手动备份。|Los ajustes de sonido se guardan en este navegador y pueden copiarse manualmente.|Настройки звуков по умолчанию хранятся в этом браузере; их можно сохранить вручную.|Налаштування звуків за замовчуванням зберігаються в цьому браузері; можна створити копію вручну.

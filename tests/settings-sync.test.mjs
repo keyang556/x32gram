@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SETTINGS_FILENAME,SETTINGS_MARKER,SETTINGS_MAX_BYTES,SETTINGS_SEARCH_LIMIT,encodeSettings,decodeSettings,settingsCaption,isSettingsBackupMessage,createSettingsSync} from '../src/settings-sync.mjs';
 import {demoAdapter} from '../src/demo.js';
-const settings={language:'zh-Hant',layout:'auto',sounds:{scheme:'minimal',volume:.45}};
+const settings={language:'zh-Hant',layout:'auto',sounds:{scheme:'x32',volume:.45}};
 const description='x32gram settings backup. No account login data.';
 const encoded=encodeSettings(settings);
 const caption=settingsCaption(description);
@@ -12,7 +12,7 @@ const item=(id=12,patch={})=>({id,date:1760000000,peerId:peer,out:true,message:c
 test('Allowlisted settings schema round-trips all supported combinations; never serializes private fields',()=>{
  assert.deepEqual(decodeSettings(encoded),settings);
  assert.deepEqual(decodeSettings(encoded.buffer),settings);
- for(const language of ['auto','en','zh-Hant','zh-Hans','es','ru','uk'])for(const layout of ['auto','desktop','mobile'])for(const scheme of ['telegram','minimal','off']){
+ for(const language of ['auto','en','zh-Hant','zh-Hans','es','ru','uk'])for(const layout of ['auto','desktop','mobile'])for(const scheme of ['telegram','x32','off']){
   const value={language,layout,sounds:{scheme,volume:1}};
   assert.deepEqual(decodeSettings(encodeSettings(value)),value);
  }
@@ -122,4 +122,11 @@ test('v3 preserves entry-focus preference while v1/v2 remain accepted',()=>{
  assert.throws(()=>decodeSettings(new TextEncoder().encode(JSON.stringify({...doc,version:2}))));
  assert.throws(()=>encodeSettings({...settings,entryFocus:'unread'}));
  assert.equal(decodeSettings(encoded).entryFocus,undefined);
+});
+
+test('Legacy V1 minimal and newly encoded x32 backup both restore canonical x32',()=>{
+ const legacy={format:'x32gram-settings',version:1,settings:{...settings,sounds:{scheme:'minimal',volume:.45}}};
+ const bytes=new TextEncoder().encode(JSON.stringify(legacy));
+ assert.deepEqual(decodeSettings(bytes),settings);
+ assert.equal(JSON.parse(new TextDecoder().decode(encodeSettings(legacy.settings))).settings.sounds.scheme,'x32');
 });

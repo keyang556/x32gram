@@ -1,6 +1,6 @@
 {
   "name": "x32gram",
-  "version": "0.1.0-alpha.21",
+  "version": "0.1.0-alpha.22",
   "description": "Keyboard-first experimental Telegram web client",
   "scripts": {
     "build": "node scripts/build.cjs",

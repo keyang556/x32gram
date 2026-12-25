@@ -1,4 +1,4 @@
-"""Generate the minimal scheme's isolated, non-musical feedback signals.
+"""Generate the x32 sound scheme's isolated, non-musical feedback signals.
 
 Requires music21==9.7.1. music21 supplies the frequency for a single pitch;
 the renderer creates a short sine burst, with no score, sequence or melody.
@@ -11,7 +11,7 @@ from music21.pitch import Pitch
 import sys
 import wave
 
-ROOT = Path(__file__).resolve().parents[1] / "static" / "sounds" / "minimal"
+ROOT = Path(__file__).resolve().parents[1] / "static" / "sounds" / "x32"
 RATE = 22050
 # Per-event isolated tone and duration in seconds.
 CUES = {"sent": ("E5", 0.075), "received": ("C5", 0.110), "notification": ("G5", 0.165)}

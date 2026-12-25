@@ -9,7 +9,7 @@ export const SETTINGS_SEARCH_LIMIT=20;
 const FORMAT='x32gram-settings';
 const languages=new Set(['auto','en','zh-Hant','zh-Hans','es','ru','uk']);
 const layouts=new Set(['auto','desktop','mobile']);
-const schemes=new Set(['telegram','minimal','off']);
+const schemes=new Set(['telegram','x32','off']);
 const invalid=()=>Error('SETTINGS_BACKUP_INVALID');
 function exactKeys(value,keys){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
@@ -23,7 +23,7 @@ export function validateSettings(value,version){
     !Number.isFinite(value.sounds?.volume)||value.sounds.volume<0||value.sounds.volume>1)throw invalid();
  const root={language:value.language,layout:value.layout,...(hasEntry?{entryFocus:value.entryFocus}:{})};
  if(!hasEntry&&(version===undefined||version===1)&&exactKeys(value.sounds,['scheme','volume'])&&typeof value.sounds.scheme==='string'&&SOUND_ID_PATTERN.test(value.sounds.scheme)){
-  return {...root,sounds:{scheme:schemes.has(value.sounds.scheme)?value.sounds.scheme:canonicalSoundId(value.sounds.scheme)==='x32'?'minimal':'telegram',volume:value.sounds.volume}};
+  return {...root,sounds:{scheme:schemes.has(canonicalSoundId(value.sounds.scheme))?canonicalSoundId(value.sounds.scheme):'telegram',volume:value.sounds.volume}};
  }
  if((version===undefined||version===2||version===3)&&exactKeys(value.sounds,['choices','volume'])&&value.sounds.choices&&typeof value.sounds.choices==='object'&&!Array.isArray(value.sounds.choices)&&Object.keys(value.sounds.choices).every(e=>SOUND_EVENTS.includes(e)&&typeof value.sounds.choices[e]==='string'&&SOUND_ID_PATTERN.test(value.sounds.choices[e]))){
   return {...root,sounds:{volume:value.sounds.volume,choices:Object.fromEntries(SOUND_EVENTS.map(e=>[e,resolveSoundChoice(e,Object.hasOwn(value.sounds.choices,e)?value.sounds.choices[e]:undefined)]))}};

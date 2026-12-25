@@ -14,7 +14,7 @@ test('Sound selection, incoming throttle, preview and off behavior',async()=>{
  assert.ok(await player.play('sent'));assert.match(plays[0][0],/telegram\/sent.wav$/);
  assert.ok(await player.play('received'));assert.equal(await player.play('notification'),false);
  now=600;assert.ok(await player.play('notification'));assert.match(plays.at(-1)[0],/notification.mp3$/);
- player.configure({scheme:'minimal',volume:.2});assert.ok(await player.play('received',{preview:true}));assert.deepEqual(plays.at(-1),['./sounds/minimal/received.wav',.2]);
+ player.configure({scheme:'minimal',volume:.2});assert.ok(await player.play('received',{preview:true}));assert.deepEqual(plays.at(-1),['./sounds/x32/received.wav',.2]);
  player.configure({scheme:'off'});assert.equal(await player.play('sent'),false);
 });
 
@@ -41,7 +41,7 @@ test('Call loops do not restart or overlap messages, stop on transition or prefe
  assert.equal(await p.play('notification'),false);
  allowed=false;[...watches.values()][0]();assert.ok(all[0].paused);
  allowed=true;[...watches.values()][0]();assert.equal(all.length,2);
- p.configure({scheme:'minimal',volume:.25});assert.ok(all[1].paused);assert.match(all[2].path,/minimal\/call_incoming.wav/);assert.equal(all[2].volume,.25);
+ p.configure({scheme:'minimal',volume:.25});assert.ok(all[1].paused);assert.match(all[2].path,/x32\/call_incoming.wav/);assert.equal(all[2].volume,.25);
  p.setCallCue('connecting');assert.ok(all[2].paused);assert.equal(watches.size,0);assert.equal(all[3].loop,false);
  all[3].onended();p.setCallCue('end');assert.match(all[4].path,/call_end.wav/);
  p.configure({scheme:'off'});assert.ok(all[4].paused);p.setCallCue('outgoing');assert.equal(all.length,5);p.stopCall();assert.equal(watches.size,0);
@@ -76,7 +76,7 @@ test('Mixed messages, Android connecting loop and busy cadence, independent Off'
  const p=createSoundPlayer({AudioClass:FakeAudio,setIntervalFn:()=>++seq,clearIntervalFn:()=>{},setTimeoutFn:(fn,ms)=>{assert.equal(ms,1500);stopBusy=fn;return 1},clearTimeoutFn:()=>{}});
  p.configure({choices:{...soundPreset('telegram'),sent:'off',received:'x32',call_connecting:'android',call_busy:'android'}});
  assert.equal(await p.play('sent'),false);
- await p.play('received',{preview:true});assert.match(all.at(-1).path,/minimal\/received.wav/);
+ await p.play('received',{preview:true});assert.match(all.at(-1).path,/x32\/received.wav/);
  p.setCallCue('connecting');assert.equal(all.at(-1).loop,true);assert.match(all.at(-1).path,/android\/voip_connecting.mp3/);
  const connecting=all.at(-1);p.finishConnecting();assert.equal(connecting.paused,true);
  p.setCallCue('busy');await new Promise(r=>setImmediate(r));const busy=all.at(-1);
@@ -96,4 +96,16 @@ test('Per-event source aliases deduplicate identical official sound files',async
   const hashes=Object.values(options).map(path=>crypto.createHash('sha256').update(fs.readFileSync(new URL('../static/'+path,import.meta.url))).digest('hex'));
   assert.equal(new Set(hashes).size,hashes.length);
  }
+});
+
+test('x32 is the sole canonical custom scheme and label; legacy minimal resolves without resetting',async()=>{
+ const {soundOptionLabel,canonicalSoundId}=await import('../src/sounds.mjs');
+ assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','off']);
+ for(const event of SOUND_EVENTS.filter(e=>validSoundChoice(e,'x32'))){
+  assert.equal(soundOptionLabel(event,'x32'),'x32');
+  assert.match(SOUND_OPTIONS[event].x32,/^sounds\/x32\//);
+ }
+ assert.equal(canonicalSoundId('minimal'),'x32');
+ assert.deepEqual(normalizeSoundSettings({scheme:'minimal',volume:.23}),normalizeSoundSettings({scheme:'x32',volume:.23}));
+ assert.equal(fs.existsSync(new URL('../static/sounds/minimal',import.meta.url)),false);
 });

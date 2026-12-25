@@ -6,25 +6,25 @@ const callPaths=(scheme,extension)=>Object.fromEntries([
 ].map(([k,f])=>['call_'+k,'sounds/'+scheme+'/'+f+'.'+extension]));
 export const SOUND_SCHEMES=Object.freeze({
  telegram:Object.freeze({sent:'sounds/telegram/sent.wav',received:'sounds/telegram/received.wav',notification:'sounds/telegram/notification.mp3',...callPaths('telegram','mp3')}),
- minimal:Object.freeze({sent:'sounds/minimal/sent.wav',received:'sounds/minimal/received.wav',notification:'sounds/minimal/notification.wav',...callPaths('minimal','wav')}),
+ x32:Object.freeze({sent:'sounds/x32/sent.wav',received:'sounds/x32/received.wav',notification:'sounds/x32/notification.wav',...callPaths('x32','wav')}),
  off:Object.freeze({})
 });
 // Each source is mapped only where the official platform has a bundled effect.
 // Android's incoming call and background notification are OS-selected sounds.
 export const SOUND_OPTIONS=Object.freeze({
- sent:Object.freeze({android:SOUND_SCHEMES.telegram.sent,webk:'sounds/webk/message_sent.mp3',ios:'sounds/ios/MessageSent.mp3',x32:SOUND_SCHEMES.minimal.sent}),
- received:Object.freeze({android:SOUND_SCHEMES.telegram.received,unigram:'sounds/unigram/received.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.minimal.received}),
- notification:Object.freeze({desktop:SOUND_SCHEMES.telegram.notification,webk:'sounds/webk/notification.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.minimal.notification}),
+ sent:Object.freeze({android:SOUND_SCHEMES.telegram.sent,webk:'sounds/webk/message_sent.mp3',ios:'sounds/ios/MessageSent.mp3',x32:SOUND_SCHEMES.x32.sent}),
+ received:Object.freeze({android:SOUND_SCHEMES.telegram.received,unigram:'sounds/unigram/received.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.x32.received}),
+ notification:Object.freeze({desktop:SOUND_SCHEMES.telegram.notification,webk:'sounds/webk/notification.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.x32.notification}),
  typing:Object.freeze({unigramplus:'sounds/unigramplus/Typing.wav'}),
  voice_start:Object.freeze({unigramplus:'sounds/unigramplus/start_recording_voice_message.wav'}),
  voice_end:Object.freeze({unigramplus:'sounds/unigramplus/send_voice_message.wav'}),
  voice_cancel:Object.freeze({unigramplus:'sounds/unigramplus/cancel_voice_message_recording.wav'}),
- call_incoming:Object.freeze({desktop:SOUND_SCHEMES.telegram.call_incoming,x32:SOUND_SCHEMES.minimal.call_incoming}),
- call_outgoing:Object.freeze({android:'sounds/android/voip_ringback.mp3',desktop:SOUND_SCHEMES.telegram.call_outgoing,tgx:'sounds/tgx/voip_ringback.mp3',ios:'sounds/ios/voip_ringback.mp3',x32:SOUND_SCHEMES.minimal.call_outgoing}),
- call_connecting:Object.freeze({android:'sounds/android/voip_connecting.mp3',desktop:SOUND_SCHEMES.telegram.call_connecting,x32:SOUND_SCHEMES.minimal.call_connecting}),
- call_busy:Object.freeze({android:'sounds/android/voip_busy.mp3',desktop:SOUND_SCHEMES.telegram.call_busy,tgx:'sounds/tgx/voip_busy.mp3',ios:'sounds/ios/voip_busy.mp3',x32:SOUND_SCHEMES.minimal.call_busy}),
- call_end:Object.freeze({android:'sounds/android/voip_busy.mp3',desktop:SOUND_SCHEMES.telegram.call_end,tgx:'sounds/tgx/voip_end.mp3',ios:'sounds/ios/voip_end.mp3',x32:SOUND_SCHEMES.minimal.call_end}),
- call_error:Object.freeze({android:'sounds/android/voip_failed.mp3',desktop:SOUND_SCHEMES.telegram.call_end,tgx:'sounds/tgx/voip_fail.mp3',ios:'sounds/ios/voip_fail.mp3',x32:SOUND_SCHEMES.minimal.call_end})
+ call_incoming:Object.freeze({desktop:SOUND_SCHEMES.telegram.call_incoming,x32:SOUND_SCHEMES.x32.call_incoming}),
+ call_outgoing:Object.freeze({android:'sounds/android/voip_ringback.mp3',desktop:SOUND_SCHEMES.telegram.call_outgoing,tgx:'sounds/tgx/voip_ringback.mp3',ios:'sounds/ios/voip_ringback.mp3',x32:SOUND_SCHEMES.x32.call_outgoing}),
+ call_connecting:Object.freeze({android:'sounds/android/voip_connecting.mp3',desktop:SOUND_SCHEMES.telegram.call_connecting,x32:SOUND_SCHEMES.x32.call_connecting}),
+ call_busy:Object.freeze({android:'sounds/android/voip_busy.mp3',desktop:SOUND_SCHEMES.telegram.call_busy,tgx:'sounds/tgx/voip_busy.mp3',ios:'sounds/ios/voip_busy.mp3',x32:SOUND_SCHEMES.x32.call_busy}),
+ call_end:Object.freeze({android:'sounds/android/voip_busy.mp3',desktop:SOUND_SCHEMES.telegram.call_end,tgx:'sounds/tgx/voip_end.mp3',ios:'sounds/ios/voip_end.mp3',x32:SOUND_SCHEMES.x32.call_end}),
+ call_error:Object.freeze({android:'sounds/android/voip_failed.mp3',desktop:SOUND_SCHEMES.telegram.call_end,tgx:'sounds/tgx/voip_fail.mp3',ios:'sounds/ios/voip_fail.mp3',x32:SOUND_SCHEMES.x32.call_end})
 });
 // One selectable ID per event/blob. Labels list every verified equivalent source.
 const LABELS=Object.freeze({
@@ -38,7 +38,7 @@ const LABELS=Object.freeze({
  call_end:{android:'Telegram Android / Unigram',desktop:'Telegram Desktop / Web A / Web K'},
  call_error:{android:'Telegram Android / Unigram / Web K'}
 });
-const BASE_LABELS=Object.freeze({android:'Telegram Android',desktop:'Telegram Desktop',webk:'Telegram Web K',unigram:'Unigram',ios:'Telegram iOS',tgx:'Telegram X',unigramplus:'UnigramPlus',x32:'x32gram 音效',off:'關閉音效'});
+const BASE_LABELS=Object.freeze({android:'Telegram Android',desktop:'Telegram Desktop',webk:'Telegram Web K',unigram:'Unigram',ios:'Telegram iOS',tgx:'Telegram X',unigramplus:'UnigramPlus',x32:'x32',off:'關閉音效'});
 export function soundOptionLabel(event,id){return LABELS[event]?.[id]||BASE_LABELS[id]||''}
 export const SOUND_EVENT_ALIASES=Object.freeze({
  sent:{tgx:'android',unigram:'webk'},received:{tgx:'android'},notification:{weba:'webk'},

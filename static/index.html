@@ -8,7 +8,7 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
-<header><h1>x32gram <span class="badge">0.1.0 alpha 21</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
+<header><h1>x32gram <span class="badge">0.1.0 alpha 22</span></h1><p>獨立的無障礙 Telegram 網頁客戶端 · 非官方</p><button id="settingsBtn" type="button" aria-haspopup="dialog">設定</button><button id="helpBtn" type="button">鍵盤操作說明</button></header>
 <main id="main" tabindex="-1">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
@@ -78,7 +78,7 @@
 </div></section></div></section>
 </main>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><div class="settingsTop"><button type="button" id="settingsBack" hidden>返回設定</button><h2 id="settingsTitle" tabindex="-1">設定</h2><button id="settingsOpenCall" type="button" hidden>前往通話控制項</button><button id="closeSettings" type="button">關閉</button></div><nav id="settingsHome" aria-label="設定分類"><ul class="settingsMenu" role="list"><li><button type="button" data-settings-page="account" aria-controls="settings-account">我的帳號</button></li><li><button type="button" data-settings-page="notifications" aria-controls="settings-notifications">通知和聲音</button></li><li><button type="button" data-settings-page="privacy" aria-controls="settings-privacy">隱私和安全</button></li><li><button type="button" data-settings-page="chat" aria-controls="settings-chat">一般設定</button></li><li><button type="button" data-settings-page="folders" aria-controls="settings-folders">聊天室分類</button></li><li><button type="button" data-settings-page="calls" aria-controls="settings-calls">通話設定</button></li><li><button type="button" data-settings-page="language" aria-controls="settings-language">語言</button></li><li><button type="button" data-settings-page="data" aria-controls="settings-data">資料和儲存空間</button></li></ul><button type="button" id="logout" hidden>登出</button></nav><section id="settings-account" data-settings-section="account" aria-labelledby="settings-account-title" hidden><h3 id="settings-account-title" tabindex="-1">我的帳號</h3><p id="settingsAccountName">尚未登入</p></section><section id="settings-notifications" data-settings-section="notifications" aria-labelledby="settings-notifications-title" hidden><h3 id="settings-notifications-title" tabindex="-1">通知和聲音</h3><label for="soundScheme">音效預設（一次套用全部）</label>
-<select id="soundScheme"><option value="telegram">Telegram 官方預設</option><option value="x32">x32gram 音效</option><option value="off">關閉音效</option><option value="custom" disabled>自訂組合</option></select>
+<select id="soundScheme"><option value="telegram">Telegram 官方預設</option><option value="x32">x32</option><option value="off">關閉音效</option><option value="custom" disabled>自訂組合</option></select>
 <label for="soundVolume">音量</label><input id="soundVolume" type="range" min="0" max="100" step="5" value="45">
 <p>每個事件可獨立選擇音效。只有該平台實際提供的音效才會列出。</p>
 <fieldset><legend>訊息音效</legend><div class="soundChoice"><label for="sound_sent">傳送訊息音效</label><select id="sound_sent" data-sound-event="sent"></select><button id="previewSent" type="button" data-preview-event="sent">試聽傳送音效</button></div>
