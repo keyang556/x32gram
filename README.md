@@ -1,4 +1,4 @@
-# x32gram — 0.1.0 alpha 22
+# x32gram — 0.1.0 alpha 23
 
 Experimental, keyboard-first Telegram web client. Independently developed; not affiliated with Telegram. Uses **Teleproto**, the maintained GramJS-compatible successor; the original GramJS package is archived. Native HTML, no app server, no external CDN for the UI, no analytics and session persistence off by default. This is not a security-audited release; use an isolated test account first.
 
@@ -230,3 +230,9 @@ The native composer label follows LINE MR and the author's [UnigramPlus fork 6.1
 - All new commands use the six existing interface languages, native controls, no new backend. The live API paths, especially document group sends and real reconnect behavior, still require an isolated Telegram test account. Actual NVDA and TalkBack validation remains outstanding.
 
 繁體中文：新增全域搜尋、新聊天、共享媒體與檔案、最多十個附件及選用原生群組傳送、最多二十則訊息的批次操作、依訊息焦點確認已讀、即時更新及劇透文字顯示／隱藏。仍為實驗版。
+
+## Alpha 23: Teepee sound pack
+
+Settings → Notifications and Sounds offers the **Teepee** preset in addition to Telegram, x32, Off and a custom combination. It uses all ten bundled functional cues from [seedy60/teepee](https://github.com/seedy60/teepee) (MIT), transcoded to MP3 to keep static delivery small. x32's author-created sounds are unchanged. Each matching event can be selected and previewed separately, including outgoing replies, incoming private replies, group and channel messages, recording start/stop and incoming/outgoing calls. The original Teepee event precedence is group, channel, then private reply; its ordinary receive cue is also used for generic notifications. For events without a Teepee cue, the preset uses existing Telegram defaults (Off where there is no default).
+
+Context-specific preferences default to inheriting the ordinary sent or foreground/background received sound, preserving the behavior of older presets/backups; they can instead select Teepee or Off. No previously saved event selection or volume is overwritten. Version 1, 2 and 3 settings backups stay accepted, and new choices are included in portable backups. Incoming alerts retain mute/silent and recording checks plus shared throttling; incoming/outgoing call cues loop only in their corresponding call states. See [Teepee-sounds.md](static/licenses/Teepee-sounds.md) for exact source revision, event mapping, attribution, checksums and [MIT license](static/licenses/Teepee-MIT.txt).

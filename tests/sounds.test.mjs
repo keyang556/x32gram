@@ -64,7 +64,7 @@ test('Event choices list real platform assets only and migrate older profiles',(
  assert.equal(validSoundChoice('notification','android'),false);
  assert.equal(validSoundChoice('call_outgoing',['android']),false);
  assert.equal(normalizeSoundSettings({scheme:'minimal'}).scheme,'x32');
- assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]===(validSoundChoice(e,'x32')?'x32':'off')));
+ assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]===(validSoundChoice(e,'x32')?'x32':'inherit')));
  const mixed=normalizeSoundSettings({choices:{...choices,call_busy:'android',sent:'off',received:'x32'}});
  assert.equal(mixed.scheme,'custom');assert.equal(mixed.choices.call_busy,'android');
  const repaired=normalizeSoundSettings({scheme:'x32',choices:{...mixed.choices,call_busy:'removed-id',received:'minimal',call_incoming:'android'}});assert.equal(repaired.choices.call_busy,'desktop');assert.equal(repaired.choices.received,'x32');assert.equal(repaired.choices.call_incoming,'desktop');assert.equal(repaired.choices.sent,'off');
@@ -98,9 +98,9 @@ test('Per-event source aliases deduplicate identical official sound files',async
  }
 });
 
-test('x32 is the sole canonical custom scheme and label; legacy minimal resolves without resetting',async()=>{
+test('x32 remains the canonical author scheme and label; legacy minimal resolves without resetting',async()=>{
  const {soundOptionLabel,canonicalSoundId}=await import('../src/sounds.mjs');
- assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','off']);
+ assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','teepee','off']);
  for(const event of SOUND_EVENTS.filter(e=>validSoundChoice(e,'x32'))){
   assert.equal(soundOptionLabel(event,'x32'),'x32');
   assert.match(SOUND_OPTIONS[event].x32,/^sounds\/x32\//);
@@ -108,4 +108,32 @@ test('x32 is the sole canonical custom scheme and label; legacy minimal resolves
  assert.equal(canonicalSoundId('minimal'),'x32');
  assert.deepEqual(normalizeSoundSettings({scheme:'minimal',volume:.23}),normalizeSoundSettings({scheme:'x32',volume:.23}));
  assert.equal(fs.existsSync(new URL('../static/sounds/minimal',import.meta.url)),false);
+});
+
+test('Teepee preset has all ten original functional cues and explicit contextual inheritance',async()=>{
+ const {CONTEXT_SOUND_EVENTS,soundPath,incomingSoundEvent,outgoingSoundEvent,soundChoiceIds}=await import('../src/sounds.mjs');
+ const preset=normalizeSoundSettings({scheme:'teepee'});
+ assert.equal(preset.scheme,'teepee');
+ const used=new Set(SOUND_EVENTS.filter(e=>preset.choices[e]==='teepee').map(e=>soundPath(preset,e)));
+ assert.equal(used.size,10);
+ assert.equal(preset.choices.call_busy,'desktop');assert.equal(preset.choices.typing,'off');
+ assert.equal(incomingSoundEvent(preset,{type:'group',reply:true,foreground:false}),'group_received');
+ assert.equal(incomingSoundEvent(preset,{type:'channel',reply:true,foreground:true}),'channel_received');
+ assert.equal(incomingSoundEvent(preset,{type:'user',reply:true,foreground:false}),'reply_received');
+ assert.equal(outgoingSoundEvent(preset,true),'reply_sent');
+ const legacyChoices=Object.fromEntries(Object.entries(soundPreset('telegram')).filter(([k])=>!Object.hasOwn(CONTEXT_SOUND_EVENTS,k)));
+ const old=normalizeSoundSettings({choices:legacyChoices});
+ assert.equal(old.scheme,'telegram');assert.equal(old.choices.group_received,'inherit');
+ assert.equal(incomingSoundEvent(old,{type:'group',foreground:false}),'notification');
+ assert.equal(incomingSoundEvent(old,{type:'group',foreground:true}),'received');
+ assert.equal(outgoingSoundEvent(old,true),'sent');
+ assert.equal(soundPath(old,'group_received'),soundPath(old,'received'));
+ const mixed=normalizeSoundSettings({choices:{...preset.choices,reply_sent:'inherit',group_received:'off'}});
+ assert.equal(outgoingSoundEvent(mixed,true),'sent');assert.equal(soundPath(mixed,incomingSoundEvent(mixed,{type:'group'})),undefined);
+ assert.deepEqual(soundChoiceIds('reply_sent'),['teepee','inherit','off']);
+ const legacyOff=Object.fromEntries(Object.keys(legacyChoices).map(k=>[k,'off']));
+ assert.equal(normalizeSoundSettings({choices:legacyOff}).scheme,'off');
+ const {encodeSettings,decodeSettings}=await import('../src/settings-sync.mjs');
+ const roundtrip=decodeSettings(encodeSettings({language:'en',layout:'mobile',entryFocus:'composer',sounds:{volume:.32,choices:mixed.choices}}));
+ assert.deepEqual(roundtrip.sounds.choices,mixed.choices);
 });

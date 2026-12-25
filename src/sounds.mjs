@@ -4,23 +4,29 @@ const loops=new Set(['incoming','outgoing']);
 const callPaths=(scheme,extension)=>Object.fromEntries([
  ['incoming','call_incoming'],['outgoing','call_outgoing'],['connecting','call_connect'],['end','call_end'],['busy','call_busy']
 ].map(([k,f])=>['call_'+k,'sounds/'+scheme+'/'+f+'.'+extension]));
+const teepeePaths=Object.freeze(Object.fromEntries(Object.entries({sent:'sent',received:'received',notification:'received',reply_sent:'reply_sent',reply_received:'reply_received',group_received:'group_received',channel_received:'channel_received',voice_start:'voice_start',voice_end:'voice_stop',call_incoming:'call_in',call_outgoing:'call_out'}).map(([event,file])=>[event,'sounds/teepee/'+file+'.mp3'])));
 export const SOUND_SCHEMES=Object.freeze({
  telegram:Object.freeze({sent:'sounds/telegram/sent.wav',received:'sounds/telegram/received.wav',notification:'sounds/telegram/notification.mp3',...callPaths('telegram','mp3')}),
  x32:Object.freeze({sent:'sounds/x32/sent.wav',received:'sounds/x32/received.wav',notification:'sounds/x32/notification.wav',typing:'sounds/x32/typing.wav',voice_start:'sounds/x32/voice_start.wav',voice_end:'sounds/x32/voice_end.wav',voice_cancel:'sounds/x32/voice_cancel.wav',...callPaths('x32','wav'),call_error:'sounds/x32/call_error.wav'}),
+ teepee:teepeePaths,
  off:Object.freeze({})
 });
-// Each source is mapped only where the official platform has a bundled effect.
+// Each source is mapped only where the client has a matching bundled effect.
 // Android's incoming call and background notification are OS-selected sounds.
 export const SOUND_OPTIONS=Object.freeze({
- sent:Object.freeze({android:SOUND_SCHEMES.telegram.sent,webk:'sounds/webk/message_sent.mp3',ios:'sounds/ios/MessageSent.mp3',x32:SOUND_SCHEMES.x32.sent}),
- received:Object.freeze({android:SOUND_SCHEMES.telegram.received,unigram:'sounds/unigram/received.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.x32.received}),
- notification:Object.freeze({desktop:SOUND_SCHEMES.telegram.notification,webk:'sounds/webk/notification.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.x32.notification}),
+ sent:Object.freeze({teepee:teepeePaths.sent,android:SOUND_SCHEMES.telegram.sent,webk:'sounds/webk/message_sent.mp3',ios:'sounds/ios/MessageSent.mp3',x32:SOUND_SCHEMES.x32.sent}),
+ received:Object.freeze({teepee:teepeePaths.received,android:SOUND_SCHEMES.telegram.received,unigram:'sounds/unigram/received.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.x32.received}),
+ notification:Object.freeze({teepee:teepeePaths.notification,desktop:SOUND_SCHEMES.telegram.notification,webk:'sounds/webk/notification.mp3',ios:'sounds/ios/notification.mp3',x32:SOUND_SCHEMES.x32.notification}),
+ reply_sent:Object.freeze({teepee:teepeePaths.reply_sent}),
+ reply_received:Object.freeze({teepee:teepeePaths.reply_received}),
+ group_received:Object.freeze({teepee:teepeePaths.group_received}),
+ channel_received:Object.freeze({teepee:teepeePaths.channel_received}),
  typing:Object.freeze({unigramplus:'sounds/unigramplus/Typing.wav',x32:SOUND_SCHEMES.x32.typing}),
- voice_start:Object.freeze({unigramplus:'sounds/unigramplus/start_recording_voice_message.wav',x32:SOUND_SCHEMES.x32.voice_start}),
- voice_end:Object.freeze({unigramplus:'sounds/unigramplus/send_voice_message.wav',x32:SOUND_SCHEMES.x32.voice_end}),
+ voice_start:Object.freeze({teepee:teepeePaths.voice_start,unigramplus:'sounds/unigramplus/start_recording_voice_message.wav',x32:SOUND_SCHEMES.x32.voice_start}),
+ voice_end:Object.freeze({teepee:teepeePaths.voice_end,unigramplus:'sounds/unigramplus/send_voice_message.wav',x32:SOUND_SCHEMES.x32.voice_end}),
  voice_cancel:Object.freeze({unigramplus:'sounds/unigramplus/cancel_voice_message_recording.wav',x32:SOUND_SCHEMES.x32.voice_cancel}),
- call_incoming:Object.freeze({desktop:SOUND_SCHEMES.telegram.call_incoming,x32:SOUND_SCHEMES.x32.call_incoming}),
- call_outgoing:Object.freeze({android:'sounds/android/voip_ringback.mp3',desktop:SOUND_SCHEMES.telegram.call_outgoing,tgx:'sounds/tgx/voip_ringback.mp3',ios:'sounds/ios/voip_ringback.mp3',x32:SOUND_SCHEMES.x32.call_outgoing}),
+ call_incoming:Object.freeze({teepee:teepeePaths.call_incoming,desktop:SOUND_SCHEMES.telegram.call_incoming,x32:SOUND_SCHEMES.x32.call_incoming}),
+ call_outgoing:Object.freeze({teepee:teepeePaths.call_outgoing,android:'sounds/android/voip_ringback.mp3',desktop:SOUND_SCHEMES.telegram.call_outgoing,tgx:'sounds/tgx/voip_ringback.mp3',ios:'sounds/ios/voip_ringback.mp3',x32:SOUND_SCHEMES.x32.call_outgoing}),
  call_connecting:Object.freeze({android:'sounds/android/voip_connecting.mp3',desktop:SOUND_SCHEMES.telegram.call_connecting,x32:SOUND_SCHEMES.x32.call_connecting}),
  call_busy:Object.freeze({android:'sounds/android/voip_busy.mp3',desktop:SOUND_SCHEMES.telegram.call_busy,tgx:'sounds/tgx/voip_busy.mp3',ios:'sounds/ios/voip_busy.mp3',x32:SOUND_SCHEMES.x32.call_busy}),
  call_end:Object.freeze({android:'sounds/android/voip_busy.mp3',desktop:SOUND_SCHEMES.telegram.call_end,tgx:'sounds/tgx/voip_end.mp3',ios:'sounds/ios/voip_end.mp3',x32:SOUND_SCHEMES.x32.call_end}),
@@ -38,7 +44,7 @@ const LABELS=Object.freeze({
  call_end:{android:'Telegram Android / Unigram',desktop:'Telegram Desktop / Web A / Web K'},
  call_error:{android:'Telegram Android / Unigram / Web K'}
 });
-const BASE_LABELS=Object.freeze({android:'Telegram Android',desktop:'Telegram Desktop',webk:'Telegram Web K',unigram:'Unigram',ios:'Telegram iOS',tgx:'Telegram X',unigramplus:'UnigramPlus',x32:'x32',off:'關閉音效'});
+const BASE_LABELS=Object.freeze({android:'Telegram Android',desktop:'Telegram Desktop',webk:'Telegram Web K',unigram:'Unigram',ios:'Telegram iOS',tgx:'Telegram X',unigramplus:'UnigramPlus',x32:'x32',teepee:'Teepee',inherit:'沿用一般訊息音效',off:'關閉音效'});
 export function soundOptionLabel(event,id){return LABELS[event]?.[id]||BASE_LABELS[id]||''}
 export const SOUND_EVENT_ALIASES=Object.freeze({
  sent:{tgx:'android',unigram:'webk'},received:{tgx:'android'},notification:{weba:'webk'},
@@ -50,6 +56,11 @@ export const SOUND_EVENT_ALIASES=Object.freeze({
  call_error:{unigram:'android',webk:'android'}
 });
 export const SOUND_EVENTS=Object.freeze(Object.keys(SOUND_OPTIONS));
+export const CONTEXT_SOUND_EVENTS=Object.freeze({reply_sent:'sent',reply_received:'received',group_received:'received',channel_received:'received'});
+export function soundChoiceIds(event){return [...Object.keys(SOUND_OPTIONS[event]||{}),...(Object.hasOwn(CONTEXT_SOUND_EVENTS,event)?['inherit']:[]),'off']}
+// Match Teepee's group/channel-before-reply priority. Inherit preserves existing foreground/background policy.
+export function incomingSoundEvent(settings,{type,reply,foreground}={}){const contextual=type==='group'?'group_received':type==='channel'?'channel_received':reply?'reply_received':null;return contextual&&settings.choices?.[contextual]&&settings.choices[contextual]!=='inherit'?contextual:foreground?'received':'notification'}
+export function outgoingSoundEvent(settings,reply){return reply&&settings.choices?.reply_sent&&settings.choices.reply_sent!=='inherit'?'reply_sent':'sent'}
 // All future renames belong in this one alias registry. IDs are never URLs.
 export const SOUND_ID_ALIASES=Object.freeze({minimal:'x32'});
 export const SOUND_ID_PATTERN=/^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -61,21 +72,22 @@ export function canonicalSoundId(id,aliases=SOUND_ID_ALIASES){
  }
  return id;
 }
-export function validSoundChoice(event,choice){return typeof choice==='string'&&Object.hasOwn(SOUND_OPTIONS,event)&&(choice==='off'||Object.hasOwn(SOUND_OPTIONS[event],choice))}
+export function validSoundChoice(event,choice){return typeof choice==='string'&&Object.hasOwn(SOUND_OPTIONS,event)&&(choice==='off'||(choice==='inherit'&&Object.hasOwn(CONTEXT_SOUND_EVENTS,event))||Object.hasOwn(SOUND_OPTIONS[event],choice))}
 export function soundPreset(scheme){
  const preset=canonicalSoundId(scheme);
- return Object.fromEntries(SOUND_EVENTS.map(event=>[event,preset==='off'?'off':preset==='x32'?(Object.hasOwn(SOUND_OPTIONS[event],'x32')?'x32':'off'):Object.hasOwn(SOUND_OPTIONS[event],'desktop')?'desktop':Object.hasOwn(SOUND_OPTIONS[event],'android')?'android':'off']));
+ return Object.fromEntries(SOUND_EVENTS.map(event=>[event,preset==='off'?'off':preset==='teepee'&&Object.hasOwn(SOUND_OPTIONS[event],'teepee')?'teepee':Object.hasOwn(CONTEXT_SOUND_EVENTS,event)?'inherit':preset==='x32'?(Object.hasOwn(SOUND_OPTIONS[event],'x32')?'x32':'off'):Object.hasOwn(SOUND_OPTIONS[event],'desktop')?'desktop':Object.hasOwn(SOUND_OPTIONS[event],'android')?'android':'off']));
 }
 export function resolveSoundChoice(event,id){const canonical=canonicalSoundId(id);const aliases=SOUND_EVENT_ALIASES[event];const mapped=typeof canonical==='string'&&aliases&&Object.hasOwn(aliases,canonical)?canonicalSoundId(aliases[canonical]):canonical;return validSoundChoice(event,mapped)?mapped:soundPreset('telegram')[event]}
 export function normalizeSoundSettings(s={}){
  if(!s||typeof s!=='object')s={};
  const choices={};
  const individual=!!s.choices&&typeof s.choices==='object'&&!Array.isArray(s.choices),defaults=soundPreset(s.scheme);
- for(const event of SOUND_EVENTS){choices[event]=individual?resolveSoundChoice(event,Object.hasOwn(s.choices,event)?s.choices[event]:undefined):defaults[event];}
- const scheme=['telegram','x32','off'].find(p=>SOUND_EVENTS.every(event=>choices[event]===soundPreset(p)[event]))||'custom';
+ const oldOff=individual&&SOUND_EVENTS.filter(e=>!Object.hasOwn(CONTEXT_SOUND_EVENTS,e)).every(e=>s.choices[e]==='off');
+ for(const event of SOUND_EVENTS){choices[event]=individual?(!Object.hasOwn(s.choices,event)&&Object.hasOwn(CONTEXT_SOUND_EVENTS,event)&&oldOff?'off':resolveSoundChoice(event,Object.hasOwn(s.choices,event)?s.choices[event]:undefined)):defaults[event];}
+ const scheme=['telegram','x32','teepee','off'].find(p=>SOUND_EVENTS.every(event=>choices[event]===soundPreset(p)[event]))||'custom';
  return {scheme,volume:Number.isFinite(s.volume)?Math.min(1,Math.max(0,s.volume)):.45,choices};
 }
-export function soundPath(settings,event){const choice=settings.choices?.[event];return validSoundChoice(event,choice)&&choice!=='off'?SOUND_OPTIONS[event][choice]:undefined}
+export function soundPath(settings,event){const choice=settings.choices?.[event];return choice==='inherit'&&Object.hasOwn(CONTEXT_SOUND_EVENTS,event)?soundPath(settings,CONTEXT_SOUND_EVENTS[event]):validSoundChoice(event,choice)&&choice!=='off'?SOUND_OPTIONS[event][choice]:undefined}
 // undefined preserves an already-playing one-shot on successful connection.
 export function callCueForTransition(prior,next,reason){
  if(prior===next)return undefined;
@@ -145,11 +157,11 @@ export function createSoundPlayer({AudioClass=globalThis.Audio,clock=()=>Date.no
   const path=soundPath(settings,event);
   if(!path||!settings.volume||!AudioClass||callAudio)return false;
   if(!preview&&event==='typing'){const now=clock();if(now-lastTyping<5000||active&&activeEvent!=='typing')return false;lastTyping=now;}
-  if(!preview&&['received','notification'].includes(event)){const now=clock();if(now-lastIncoming<500)return false;lastIncoming=now;}
+  if(!preview&&['received','notification','reply_received','group_received','channel_received'].includes(event)){const now=clock();if(now-lastIncoming<500)return false;lastIncoming=now;}
   // Keep alerts from overlapping each other or flooding screen reader speech.
   stop();
   try{const audio=new AudioClass('./'+path);active=audio;activeEvent=event;audio.volume=settings.volume;
-   if(wait)return await new Promise(resolve=>{let timer;const finish=ok=>{clearTimeoutFn(timer);if(active===audio){activeResolve=null;stop();}resolve(ok);};activeResolve=()=>{clearTimeoutFn(timer);resolve(false);};audio.onended=()=>finish(true);timer=setTimeoutFn(()=>finish(false),1000);Promise.resolve(audio.play()).catch(()=>finish(false));});
+   if(wait)return await new Promise(resolve=>{let timer;const finish=ok=>{clearTimeoutFn(timer);if(active===audio){activeResolve=null;stop();}resolve(ok);};activeResolve=()=>{clearTimeoutFn(timer);resolve(false);};audio.onended=()=>finish(true);timer=setTimeoutFn(()=>finish(false),event==='voice_start'&&settings.choices.voice_start==='teepee'?2500:1000);Promise.resolve(audio.play()).catch(()=>finish(false));});
    audio.onended=()=>{if(active===audio){active=null;activeEvent=null;}};await audio.play();return true}catch{if(activeEvent===event)stop();return false;}
  }
  return {configure,play,stop,setCallCue,stopCall,retryCall,finishConnecting};

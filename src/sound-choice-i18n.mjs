@@ -14,4 +14,15 @@ x32|x32|x32|x32|x32|x32
 忙線音效|Busy signal|忙线音效|Señal de ocupado|Сигнал занятости|Сигнал зайнятості
 結束通話音效|Call end sound|结束通话音效|Sonido de fin de llamada|Звук завершения звонка|Звук завершення дзвінка
 通話失敗音效|Call failure sound|通话失败音效|Sonido de error de llamada|Звук ошибки звонка|Звук помилки дзвінка
-試聽通話失敗音效|Preview call failure sound|试听通话失败音效|Probar sonido de error de llamada|Прослушать звук ошибки звонка|Прослухати звук помилки дзвінка`;
+試聽通話失敗音效|Preview call failure sound|试听通话失败音效|Probar sonido de error de llamada|Прослушать звук ошибки звонка|Прослухати звук помилки дзвінка
+Teepee|Teepee|Teepee|Teepee|Teepee|Teepee
+沿用一般訊息音效|Use standard message sound|沿用一般消息音效|Usar sonido normal de mensajes|Обычный звук сообщения|Звичайний звук повідомлення
+傳送回覆音效|Reply sent sound|发送回复音效|Sonido de respuesta enviada|Звук отправки ответа|Звук надсилання відповіді
+試聽傳送回覆音效|Preview reply sent sound|试听发送回复音效|Probar sonido de respuesta enviada|Прослушать звук отправки ответа|Прослухати звук надсилання відповіді
+收到回覆音效|Reply received sound|收到回复音效|Sonido de respuesta recibida|Звук получения ответа|Звук отримання відповіді
+試聽收到回覆音效|Preview reply received sound|试听收到回复音效|Probar sonido de respuesta recibida|Прослушать звук получения ответа|Прослухати звук отримання відповіді
+群組訊息音效|Group message sound|群组消息音效|Sonido de mensaje de grupo|Звук сообщения группы|Звук повідомлення групи
+試聽群組訊息音效|Preview group message sound|试听群组消息音效|Probar sonido de mensaje de grupo|Прослушать звук сообщения группы|Прослухати звук повідомлення групи
+頻道訊息音效|Channel message sound|频道消息音效|Sonido de mensaje de canal|Звук сообщения канала|Звук повідомлення каналу
+試聽頻道訊息音效|Preview channel message sound|试听频道消息音效|Probar sonido de mensaje de canal|Прослушать звук сообщения канала|Прослухати звук повідомлення каналу
+群組、頻道與回覆音效可沿用一般訊息音效。Teepee 預設會使用其專屬音效，未提供的事件沿用 Telegram 預設。|Group, channel and reply sounds can inherit standard message sounds. The Teepee preset uses its own cues and Telegram defaults for other events.|群组、频道与回复音效可沿用一般消息音效。Teepee 预设会使用其专属音效，未提供的事件沿用 Telegram 默认。|Los sonidos de grupo, canal y respuesta pueden usar los sonidos normales. El preajuste Teepee usa sus propios sonidos y los predeterminados de Telegram para los demás eventos.|Для групп, каналов и ответов можно использовать обычные звуки. Набор Teepee использует свои звуки, а для остальных событий — звуки Telegram по умолчанию.|Для груп, каналів і відповідей можна використовувати звичайні звуки. Набір Teepee використовує власні звуки, а для решти подій — типові звуки Telegram.`;

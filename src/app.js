@@ -32,7 +32,7 @@ import {uniqueDialogs,sortedFolderDialogs,canForwardMessage,folderNeedsScan,FOLD
 import {messageSummary} from './message-summary.mjs';
 import {dialogBadges,noteDialogMessage,noteDialogRead,applyDialogPatch} from './dialog-status.mjs';
 import {LANGUAGES,chooseLocale,setLocale,getLocale,t,applyOfficialStrings,OFFICIAL_KEYS} from './i18n.mjs';
-import {createSoundPlayer,normalizeSoundSettings,soundPreset,SOUND_OPTIONS,soundOptionLabel} from './sounds.mjs';
+import {createSoundPlayer,normalizeSoundSettings,soundPreset,soundChoiceIds,soundPath,soundOptionLabel,incomingSoundEvent,outgoingSoundEvent} from './sounds.mjs';
 import {createBrowserNotifications,isPageBackground,eligibleIncomingNotification} from './browser-notifications.mjs';
 import {MOBILE_MEDIA_QUERY,resolveLayout,createLongPress,canDownload,canJumpToOriginal} from './mobile-navigation.mjs';
 import {requiresSavePicker,sanitizeFilename} from './file-transfers.mjs';
@@ -80,12 +80,12 @@ function updateSounds(){
  $('soundScheme').value=soundSettings.scheme;$('soundVolume').value=String(Math.round(soundSettings.volume*100));
  $('soundVolume').setAttribute('aria-valuetext',$('soundVolume').value+'%');
  for(const select of document.querySelectorAll('[data-sound-event]')){
-  const event=select.dataset.soundEvent,ids=[...Object.keys(SOUND_OPTIONS[event]),'off'];
+  const event=select.dataset.soundEvent,ids=soundChoiceIds(event);
   if([...select.options].map(o=>o.value).join()!==ids.join()){select.replaceChildren();for(const id of ids){const option=document.createElement('option');option.value=id;select.append(option)}}
   for(const option of select.options){const label=t(soundOptionLabel(event,option.value));if(option.textContent!==label)option.textContent=label;}
   select.value=soundSettings.choices[event];
  }
- for(const button of document.querySelectorAll('[data-preview-event]'))button.disabled=soundSettings.choices[button.dataset.previewEvent]==='off'||soundSettings.volume===0;
+ for(const button of document.querySelectorAll('[data-preview-event]'))button.disabled=!soundPath(soundSettings,button.dataset.previewEvent)||soundSettings.volume===0;
  sounds.configure(soundSettings);
 }
 updateSounds();
@@ -931,7 +931,7 @@ async function sendVoiceRecording(expectedOwner=voiceOwner){
   if(adapter===a&&gen===generation){
    updateFolderMessage(id,m);merge([m]);renderHistory();
    if(replyTo===reply)clearReply();
-   writeVoiceStatus(a.demo?'語音訊息已在離線示範中加入，沒有上傳。':'語音訊息已傳送。');sounds.play('sent');focusCompose();
+   writeVoiceStatus(a.demo?'語音訊息已在離線示範中加入，沒有上傳。':'語音訊息已傳送。');sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
   }
  }catch(e){
   if(voiceRecorder.getPrepared())writeVoiceStatus('傳送失敗；錄音仍保留，可重試或取消。');else fail(e);
@@ -1324,7 +1324,7 @@ $('composer').addEventListener('submit',async e=>{
    selectedAttachments=result.remaining;$('attachment').value='';renderAttachments();
    if(result.captionConsumed)$('messageText').value='';
    if(!selectedAttachments.length){$('groupAttachments').checked=false;clearReply();drafts.delete(id);}else saveDraft();
-   if(result.sent.length)sounds.play('sent');
+   if(result.sent.length)sounds.play(outgoingSoundEvent(soundSettings,!!reply));
    const stopped=result.failed||result.canceled||result.uncertain.length;
    const status=stopped?t('附件傳送已停止。已確認 {sent} 個，保留 {remaining} 個尚未傳送的附件。',{sent:result.sent.length,remaining:result.remaining.length}):t('已傳送 {count} 個附件。',{count:result.sent.length});
    const uncertain=result.uncertain.length?' '+t('無法確認 {count} 個附件的傳送結果。請重新整理聊天室並確認後再重新選取，不會自動重試。',{count:result.uncertain.length}):'';
@@ -1334,7 +1334,7 @@ $('composer').addEventListener('submit',async e=>{
    const m=wasEditing?await a.edit(id,editId,text,{keepSpoiler:editKeepsSpoiler}):await a.send(id,text,null,reply);
    if(a!==adapter||gen!==generation)return;
    if(!wasEditing)updateFolderMessage(id,m);
-   merge([m]);renderHistory();$('messageText').value='';clearAttachments();clearReply();drafts.delete(id);say('訊息已傳送或更新');if(!wasEditing)sounds.play('sent');focusCompose();
+   merge([m]);renderHistory();$('messageText').value='';clearAttachments();clearReply();drafts.delete(id);say('訊息已傳送或更新');if(!wasEditing)sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
   }
  }catch(e){if(transferController?.signal.aborted&&!completeUpload)say('傳輸已取消');else fail(e)}
  finally{busy=false;$('messageText').readOnly=false;finishTransfer();refreshVoiceControls();}
@@ -1402,8 +1402,8 @@ async function begin(a){adapter=a;await callUi.bind(a);$('rememberSessionWrap').
  if(eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})){
   browserNotifications.show({body:t('收到新的 Telegram 訊息。'),lang:getLocale(),stillEligible:()=>eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})});
  }
- if(id===current){if(!m.out&&typingChat===id)clearTyping();const prior=history.find(x=>x.id===m.id);if(!prior?.edited||m.edited)merge([m]);renderHistory();if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d?.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(visible?'received':'notification');}}
- else if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play('notification');}
+ if(id===current){if(!m.out&&typingChat===id)clearTyping();const prior=history.find(x=>x.id===m.id);if(!prior?.edited||m.edited)merge([m]);renderHistory();if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d?.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:visible}));}}
+ else if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:false}));}
  },(id,patch)=>{
  if(adapter!==a)return;liveRevision++;
  const d=dialogs.find(x=>x.id===id)||folderScan?.rows.get(id)||(current===id?currentChat():null);

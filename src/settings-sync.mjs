@@ -1,5 +1,5 @@
 import {CHAT_ENTRY_CHOICES} from './chat-entry.mjs';
-import {SOUND_EVENTS,SOUND_ID_PATTERN,resolveSoundChoice,canonicalSoundId} from './sounds.mjs';
+import {SOUND_EVENTS,SOUND_ID_PATTERN,normalizeSoundSettings,canonicalSoundId} from './sounds.mjs';
 // A portable settings backup deliberately excludes account/session material,
 // notification permissions, microphone/call opt-ins, messages and device data.
 export const SETTINGS_FILENAME='x32gram-settings.json';
@@ -9,7 +9,7 @@ export const SETTINGS_SEARCH_LIMIT=20;
 const FORMAT='x32gram-settings';
 const languages=new Set(['auto','en','zh-Hant','zh-Hans','es','ru','uk']);
 const layouts=new Set(['auto','desktop','mobile']);
-const schemes=new Set(['telegram','x32','off']);
+const schemes=new Set(['telegram','x32','teepee','off']);
 const invalid=()=>Error('SETTINGS_BACKUP_INVALID');
 function exactKeys(value,keys){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
@@ -26,7 +26,7 @@ export function validateSettings(value,version){
   return {...root,sounds:{scheme:schemes.has(canonicalSoundId(value.sounds.scheme))?canonicalSoundId(value.sounds.scheme):'telegram',volume:value.sounds.volume}};
  }
  if((version===undefined||version===2||version===3)&&exactKeys(value.sounds,['choices','volume'])&&value.sounds.choices&&typeof value.sounds.choices==='object'&&!Array.isArray(value.sounds.choices)&&Object.keys(value.sounds.choices).every(e=>SOUND_EVENTS.includes(e)&&typeof value.sounds.choices[e]==='string'&&SOUND_ID_PATTERN.test(value.sounds.choices[e]))){
-  return {...root,sounds:{volume:value.sounds.volume,choices:Object.fromEntries(SOUND_EVENTS.map(e=>[e,resolveSoundChoice(e,Object.hasOwn(value.sounds.choices,e)?value.sounds.choices[e]:undefined)]))}};
+  return {...root,sounds:{volume:value.sounds.volume,choices:normalizeSoundSettings(value.sounds).choices}};
  }
  throw invalid();
 }
