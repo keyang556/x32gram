@@ -1,9 +1,10 @@
-import {zipSync} from 'fflate';
+import {zipSync,Zip,ZipPassThrough} from 'fflate';
+import {chatExportLimits,FILE_EXPORT_CHOICES,MIB} from './export-limits.mjs';
 import {abortIfRequested} from './file-transfers.mjs';
 
 // A bounded browser-only export, not a full account download. No backend,
 // external URLs, or stored session/auth material is involved.
-export const EXPORT_LIMITS=Object.freeze({messages:2000,scanned:5000,mediaBytes:32*1024*1024,metadataBytes:3*1024*1024,archiveBytes:56*1024*1024,fileBytes:32*1024*1024});
+export const EXPORT_LIMITS=Object.freeze(chatExportLimits());
 export const EXPORT_MEDIA=Object.freeze(['photo','video_file','voice_message','video_message','sticker','animation','file']);
 const mediaFolders={photo:'photos',video_file:'video_files',voice_message:'voice_messages',video_message:'video_messages',sticker:'stickers',animation:'animations',file:'files'};
 const allowedFormats=new Set(['html','json','both']);
@@ -21,11 +22,11 @@ function parseDay(value,end=false){
 }
 export function exportOptions(input={},chat={}){
  const format=input.format,media=input.media,fileMiB=Number(input.fileMiB);
- if(!allowedFormats.has(format)||!Array.isArray(media)||media.length>EXPORT_MEDIA.length||new Set(media).size!==media.length||media.some(x=>!EXPORT_MEDIA.includes(x))||![1,4,8,16,32].includes(fileMiB))throw invalid();
+ if(!allowedFormats.has(format)||!Array.isArray(media)||media.length>EXPORT_MEDIA.length||new Set(media).size!==media.length||media.some(x=>!EXPORT_MEDIA.includes(x))||!FILE_EXPORT_CHOICES.includes(fileMiB))throw invalid();
  if(chat.restricted)throw Error('CHAT_EXPORT_RESTRICTED');
  const from=parseDay(input.from),until=parseDay(input.to,true);
  if(from!==null&&until!==null&&from>=until)throw invalid();
- return {format,media:[...media],fileBytes:fileMiB*1024*1024,from,until,ownOnly:chat.public===true||input.ownOnly===true,locale:typeof input.locale==='string'?input.locale:'en'};
+ return {format,media:[...media],fileBytes:fileMiB*MIB,from,until,ownOnly:chat.public===true||input.ownOnly===true,locale:typeof input.locale==='string'?input.locale:'en'};
 }
 const escaped=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iso=time=>Number.isInteger(time)&&time>=0&&time<=2147483647?new Date(time*1000).toISOString():null;
@@ -71,10 +72,45 @@ function formatHtml(chat,rows,meta,labels={}){
  return '<!doctype html><html lang="'+lang+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><meta name="referrer" content="no-referrer"><title>'+title+'</title><style>body{font:1rem/1.6 system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem}li{margin-bottom:1rem}h2{font-size:1.1rem}.message{white-space:pre-wrap;overflow-wrap:anywhere}a{overflow-wrap:anywhere}</style></head><body><main><h1>'+title+'</h1><p>'+escaped(l.info)+'</p>'+(meta.partial?'<p><strong>'+escaped(l.partial)+'</strong></p>':'')+(meta.own_only?'<p>'+escaped(l.own)+'</p>':'')+'<p>'+escaped(l.skipped.replace('{protected}',String(meta.protected_skipped)).replace('{media}',String(meta.media_skipped)))+'</p><ol>'+htmlRows+'</ol></main></body></html>';
 }
 function asBytes(data){return data instanceof Uint8Array?data:data instanceof ArrayBuffer?new Uint8Array(data):null}
+// A synchronous pass-through ZIP encoder emits at most one input chunk's output
+// at a time. Await each write before fetching the next Telegram file part.
+function streamingZip(write,limits,signal){
+ let queued=[],failure,written=0,ended=false;
+ const zip=new Zip((error,data,final)=>{if(error)failure=error;else if(data?.length)queued.push(data);if(final)ended=true;});
+ async function flush(){
+  if(failure)throw failure;
+  for(const bytes of queued){abortIfRequested(signal);written+=bytes.byteLength;if(written>limits.archiveBytes)throw Error('CHAT_EXPORT_TOO_LARGE');await write(bytes);}
+  queued=[];
+ }
+ return {
+  async add(path,chunks,expected){
+   const entry=new ZipPassThrough(path);zip.add(entry);await flush();let count=0;
+   for await(const chunk of chunks){
+    abortIfRequested(signal);const bytes=asBytes(chunk);
+    if(!bytes||!bytes.length||count+bytes.length>expected)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
+    count+=bytes.length;entry.push(bytes);await flush();
+   }
+   if(count!==expected)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
+   entry.push(new Uint8Array(0),true);await flush();
+  },
+  async end(){zip.end();await flush();if(!ended)throw Error('CHAT_EXPORT_STREAM_FAILED');}
+ };
+}
+export function exportFilename(options,partial=false){
+ const stamp=new Date().toISOString().slice(0,10),suffix=partial?'-partial':'';
+ const zip=options.media.length>0||options.format==='both';
+ return 'x32gram-chat-export-'+stamp+suffix+'.'+(zip?'zip':options.format);
+}
+async function* oneChunk(bytes){yield bytes;}
 // Source is bound to the chosen chat by its adapter, not a user-provided peer.
 // Iterate newest-first, deduplicate, retain only the bounded export rows.
-export async function buildChatExport({chat,options,source,signal,onProgress=()=>{},labels,limits=EXPORT_LIMITS}){
+// The writer must be transactional (native FileSystemWritableFileStream):
+// caller closes it on confirmed success or aborts it on any exception.
+export async function buildChatExport({chat,options,source,signal,onProgress=()=>{},labels,limits,write}){
+ const streaming=typeof write==='function';
+ limits=limits||chatExportLimits({stream:streaming,mediaMiB:options.mediaMiB});
  const o=exportOptions(options,chat),rows=[],files=Object.create(null),seen=new Set();
+ const zip=o.media.length>0||o.format==='both',stream=streaming&&zip?streamingZip(write,limits,signal):null;
  let scanned=0,metaBytes=0,mediaBytes=0,protectedSkipped=0,mediaSkipped=0,partial=false;
  const update=()=>onProgress({scanned:Math.max(scanned,source.inspected||0),messages:rows.length,mediaBytes});
  abortIfRequested(signal);update();
@@ -84,26 +120,33 @@ export async function buildChatExport({chat,options,source,signal,onProgress=()=
   scanned++;
   if(!m||!Number.isSafeInteger(m.id)||m.id<=0||seen.has(m.id))continue;
   seen.add(m.id);
-  if(m.restricted){protectedSkipped++;continue;} // Do not export even the protected text/filename.
+  if(m.restricted){protectedSkipped++;continue;}
   if(o.ownOnly&&!m.out||!iso(m.date)||(o.from!==null&&m.date<o.from)||(o.until!==null&&m.date>=o.until))continue;
   if(rows.length>=limits.messages){partial=true;break;}
   const row=messageRecord(m),rowSize=encoder.encode(JSON.stringify(row)).length;
   if(metaBytes+rowSize>limits.metadataBytes){partial=true;break;}
   if(m.media&&o.media.includes(m.media.kind)){
    const size=m.media.size;
-   if(!Number.isSafeInteger(size)||size<=0||size>Math.min(o.fileBytes,limits.fileBytes)||!m.media.downloadable){mediaSkipped++;}
-   else if(mediaBytes+size>limits.mediaBytes){mediaSkipped++;partial=true;}
+   if(!Number.isSafeInteger(size)||size<=0||!m.media.downloadable){mediaSkipped++;}
+   else if(size>Math.min(o.fileBytes,limits.fileBytes)||mediaBytes+size>limits.mediaBytes){mediaSkipped++;partial=true;}
    else{
-    try{
-     const data=asBytes(await source.download(m.media,signal));
-     abortIfRequested(signal);
-     if(!data||data.byteLength!==size)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
-     const path=safeExportPath(m.media.kind,m.id,m.media.filename);
-     if(Object.hasOwn(files,path))throw invalid();
-     files[path]=data;mediaBytes+=data.byteLength;
-     if(m.media.kind==='photo')row.photo=path;
-     else row.file=path;
-    }catch(e){if(signal?.aborted||e?.name==='AbortError')throw e;mediaSkipped++;partial=true;}
+    const path=safeExportPath(m.media.kind,m.id,m.media.filename);
+    if(stream){
+     // Once any file entry has begun, a failed fetch/write must abort the
+     // entire transactional writer, never produce a corrupt partial ZIP.
+     await stream.add(path,source.downloadChunks(m.media,signal),size);
+     mediaBytes+=size;
+     if(m.media.kind==='photo')row.photo=path;else row.file=path;
+    }else{
+     try{
+      const data=asBytes(await source.download(m.media,signal));
+      abortIfRequested(signal);
+      if(!data||data.byteLength!==size)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
+      if(Object.hasOwn(files,path))throw invalid();
+      files[path]=data;mediaBytes+=data.byteLength;
+      if(m.media.kind==='photo')row.photo=path;else row.file=path;
+     }catch(e){if(signal?.aborted||e?.name==='AbortError')throw e;mediaSkipped++;partial=true;}
+    }
    }
   }
   metaBytes+=rowSize;rows.push(row);if(rows.length%20===0)update();
@@ -113,17 +156,19 @@ export async function buildChatExport({chat,options,source,signal,onProgress=()=
  rows.sort((a,b)=>a.id-b.id);
  const meta={source:'x32gram',version:1,partial,own_only:o.ownOnly,from:options.from||null,to:options.to||null,locale:o.locale,protected_skipped:protectedSkipped,media_skipped:mediaSkipped,scanned:Math.max(scanned,source.inspected||0)};
  const result={name:String(chat.name??''),type:chat.exportType||'personal_chat',id:peerId(chat.bareId??chat.id),messages:rows,x32gram_export:meta};
- const stamp=new Date().toISOString().slice(0,10),suffix=partial?'-partial':'';
  if(o.format!=='html')files['result.json']=encoder.encode(JSON.stringify(result,null,2)+'\n');
  if(o.format!=='json')files['messages.html']=encoder.encode(formatHtml(chat,rows,meta,labels));
  const bytes=Object.values(files).reduce((total,value)=>total+value.byteLength,0);
  if(bytes>limits.archiveBytes)throw Error('CHAT_EXPORT_TOO_LARGE');
  abortIfRequested(signal);
- const zip=o.media.length>0||o.format==='both';
- const raw=zip?zipSync(files,{level:0}):files[o.format==='json'?'result.json':'messages.html'];
- if(raw.byteLength>limits.archiveBytes)throw Error('CHAT_EXPORT_TOO_LARGE');
- const extension=zip?'zip':o.format;
- const type=zip?'application/zip':o.format==='json'?'application/json':'text/html';
+ let blob;
+ if(stream){for(const [path,bytes] of Object.entries(files))await stream.add(path,oneChunk(bytes),bytes.length);await stream.end();}
+ else if(streaming){await write(files[o.format==='json'?'result.json':'messages.html']);abortIfRequested(signal);}
+ else {
+  const raw=zip?zipSync(files,{level:0}):files[o.format==='json'?'result.json':'messages.html'];
+  if(raw.byteLength>limits.archiveBytes)throw Error('CHAT_EXPORT_TOO_LARGE');
+  blob=new Blob([raw],{type:zip?'application/zip':o.format==='json'?'application/json':'text/html'});
+ }
  update();
- return {blob:new Blob([raw],{type}),filename:'x32gram-chat-export-'+stamp+suffix+'.'+extension,partial,messages:rows.length,mediaSkipped,protectedSkipped};
+ return {blob,streamed:streaming,filename:exportFilename(o,!streaming&&partial),partial,messages:rows.length,mediaSkipped,protectedSkipped};
 }

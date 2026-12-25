@@ -8,7 +8,7 @@ import {pinPermission,pinScopes,pinRequestOptions,pinnedPage,validPinId} from '.
 import {searchTelegramChat} from './chat-search.mjs';
 import {deletionScopes,verifiedDelete,validDeletedIds} from './message-delete.mjs';
 import {describeExportChat,exportTelegramChat} from './telegram-export.mjs';
-import {EXPORT_LIMITS} from './chat-export.mjs';
+import {MAX_BUFFER_ARCHIVE_BYTES} from './export-limits.mjs';
 import {FOREVER_MUTE_UNTIL,boundedReplyContext} from './chat-actions.mjs';
 import {typingUpdate} from './typing-sound.mjs';
 import {createSettingsSync,SETTINGS_FILENAME} from './settings-sync.mjs';
@@ -121,10 +121,10 @@ async function connectedAdapter(client,me){
     return [];
    },
    exportChatInfo:id=>describeExportChat(map.get(id),me.id),
-   exportChat:(id,options,signal,onProgress,labels)=>exportTelegramChat({client,me,dialog:map.get(id),options,signal,onProgress,labels}),
+   exportChat:(id,options,signal,onProgress,labels,write)=>exportTelegramChat({client,me,dialog:map.get(id),options,signal,onProgress,labels,write}),
    saveChatExport:async(artifact,caption,signal,onProgress=()=>{})=>{
     abortIfRequested(signal);
-    if(!(artifact?.blob instanceof Blob)||artifact.blob.size<=0||artifact.blob.size>Math.min(uploadLimit,EXPORT_LIMITS.archiveBytes)||
+    if(!(artifact?.blob instanceof Blob)||artifact.blob.size<=0||artifact.blob.size>Math.min(uploadLimit,MAX_BUFFER_ARCHIVE_BYTES)||
        !/^x32gram-chat-export-\d{4}-\d{2}-\d{2}(?:-partial)?\.(?:json|html|zip)$/.test(artifact.filename))throw Error('CHAT_EXPORT_INVALID');
     const file=new File([artifact.blob],artifact.filename,{type:artifact.blob.type}),progress=value=>{progress.isCanceled=!!signal?.aborted;onProgress(value);};
     const cancel=()=>{progress.isCanceled=true};signal?.addEventListener('abort',cancel,{once:true});

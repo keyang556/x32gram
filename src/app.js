@@ -19,6 +19,7 @@ import {reviewMessageLink} from './message-links.mjs';
 import {encodeSettings,decodeSettings,SETTINGS_FILENAME,SETTINGS_MAX_BYTES} from './settings-sync.mjs';
 import {startupUpdateURL} from './startup-update.mjs';
 import {createSettingsUI} from './settings.mjs';
+import {normalizeBufferExportMiB,normalizeStreamExportMiB,supportsExportStream} from './export-limits.mjs';
 import {canSubmitMessage} from './composer.mjs';
 import {createCallUI} from './calls/ui.mjs';
 import {scopeFor,indexedSessionBackend,createRememberStore,restoreCredentials,appDescriptor,setPasswordVisibility} from './remember-session.mjs';
@@ -36,6 +37,7 @@ import {createBrowserNotifications,isPageBackground,eligibleIncomingNotification
 import {MOBILE_MEDIA_QUERY,resolveLayout,createLongPress,canDownload,canJumpToOriginal} from './mobile-navigation.mjs';
 import {requiresSavePicker,sanitizeFilename} from './file-transfers.mjs';
 import {createVoiceRecorder} from './voice-recorder.mjs';
+import {voiceShortcut,stopAndSendVoice} from './voice-shortcuts.mjs';
 const $=id=>document.getElementById(id);
 const deploymentConfig=window.__X32GRAM_APP_CONFIG__||null;
 const sessionScope=scopeFor(location.pathname);
@@ -248,6 +250,15 @@ const fail=e=>error('操作未完成。請檢查連線、權限或 Telegram 狀�
 const button=(text,click)=>{const b=document.createElement('button');b.type='button';b.textContent=t(text);b.addEventListener('click',click);return b};
 const findMsg=()=>history.find(m=>String(m.id)===selectedMessage);
 const currentChat=()=>dialogs.find(d=>d.id===current)||(currentDetails?.id===current?currentDetails:null);
+const exportPrefs={
+ buffer:normalizeBufferExportMiB(readPreference('bufferExportLimit',32)),
+ stream:normalizeStreamExportMiB(readPreference('streamExportLimit',512))
+};
+for(const [mode,id,normalize] of [['buffer','bufferExportLimit',normalizeBufferExportMiB],['stream','streamExportLimit',normalizeStreamExportMiB]]){
+ const control=$(id);control.value=String(exportPrefs[mode]);
+ control.addEventListener('change',()=>{exportPrefs[mode]=normalize(control.value);writePreference(id,exportPrefs[mode]);say('設定已儲存');});
+}
+$('streamExportLimit').disabled=!supportsExportStream();
 const settingsUi=createSettingsUI({$,onNavigate:()=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
@@ -846,7 +857,7 @@ function startTransfer(){transferController=new AbortController();completeUpload
 $('cancelTransfer').addEventListener('click',()=>{transferController?.abort();$('cancelTransfer').disabled=true;say('正在取消傳輸…')});
 function finishTransfer(){const focused=document.activeElement===$('cancelTransfer');$('transferWrap').hidden=true;lastProgressBucket=-1;transferController=null;completeUpload=false;if(focused){if(current&&selectedMessage)focusHistory();else focusCompose();}}
 // Voice capture is user-initiated, bound to one visible conversation, and
-// released before any format conversion or upload. No automatic send.
+// released before any format conversion or upload. Only explicit Send or a second Ctrl+R sends.
 let voiceOwner=null,voiceSending=false,voiceCallActive=false,voiceStatusKey='',voicePreviewUrl=null,voicePreviewBlob=null,voiceElapsedTimer=null,lastVoicePhase='idle';
 const voiceErrors={VOICE_UNSUPPORTED:'此瀏覽器不支援安全的 Opus 麥克風錄音。',VOICE_MIC_DENIED:'無法使用麥克風，請檢查權限與裝置。',VOICE_RECORD_FAILED:'語音錄音失敗，未傳送任何內容。',VOICE_MIC_ENDED:'麥克風連線已中斷，錄音已取消。',VOICE_EMPTY:'錄音沒有音訊資料。',VOICE_FORMAT_FAILED:'無法將錄音轉換成 Telegram 所需的單聲道 Ogg Opus，未傳送任何內容。',VOICE_TOO_LARGE:'錄音超過大小限制，已取消。',VOICE_CANCELED:'錄音已取消。'};
 const voicePhases={requesting:'正在等待麥克風權限，尚未錄音。',recording:'正在錄音。',processing:'錄音已停止，正在準備語音訊息。',ready:'錄音已完成，可以試聽或傳送。'};
@@ -908,9 +919,9 @@ async function startVoice(){
 $('recordVoice').addEventListener('click',startVoice);
 $('stopVoice').addEventListener('click',()=>voiceRecorder.stop());
 $('cancelVoice').addEventListener('click',cancelVoiceCapture);
-$('sendVoice').addEventListener('click',async()=>{
+async function sendVoiceRecording(expectedOwner=voiceOwner){
  const prepared=voiceRecorder.getPrepared();
- if(!prepared||voiceRecorder.getPhase()!=='ready'||voiceSending||busy||!voiceOwnerValid()||voiceCallActive||editId||!conversationVisible())return;
+ if(!prepared||voiceRecorder.getPhase()!=='ready'||voiceSending||expectedOwner!==voiceOwner||!voiceOwnerValid()||!canUseVoice())return false;
  const a=adapter,id=current,gen=generation,reply=replyTo;
  voiceSending=true;busy=true;refreshVoiceControls();writeVoiceStatus('正在傳送語音訊息。');$('send').disabled=true;
  try{
@@ -925,12 +936,19 @@ $('sendVoice').addEventListener('click',async()=>{
  }catch(e){
   if(voiceRecorder.getPrepared())writeVoiceStatus('傳送失敗；錄音仍保留，可重試或取消。');else fail(e);
  }finally{voiceSending=false;busy=false;finishTransfer();refreshVoiceControls();}
-});
+ return true;
+}
+$('sendVoice').addEventListener('click',()=>sendVoiceRecording());
 for(const id of ['messageText','attachment'])$(id).addEventListener(id==='messageText'?'input':'change',refreshVoiceControls);
 document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.repeat||!e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.key.toLowerCase()!=='r'||!e.target.closest?.('#conversation')||document.querySelector('dialog[open]'))return;
- if(voiceRecorder.getPhase()==='recording'){e.preventDefault();voiceRecorder.stop();}
- else if(canStartVoice()&&voiceRecorder.supported()){e.preventDefault();startVoice();}
+ const command=voiceShortcut(e,{phase:voiceRecorder.getPhase(),inside:!!(current&&conversationVisible()&&!$('conversationControls').hidden&&e.target.closest?.('#conversation')),inModal:!!document.querySelector('dialog[open]'),sending:voiceSending,canStart:canStartVoice()&&voiceRecorder.supported()});
+ if(!command)return;
+ e.preventDefault();
+ if(command==='start')startVoice();
+ else if(command==='stopAndSend')stopAndSendVoice(voiceRecorder,voiceOwner,owner=>owner===voiceOwner&&voiceOwnerValid(),sendVoiceRecording).catch(fail);
+ else if(command==='send')sendVoiceRecording();
+ else if(command==='cancel')cancelVoiceCapture();
+ else if(command==='unavailable')writeVoiceStatus('目前無法開始錄音，請檢查輸入框與錄音按鈕。');
 });
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&['requesting','recording'].includes(voiceRecorder.getPhase()))cancelVoiceCapture();else refreshVoiceControls();});
 window.addEventListener('pagehide',()=>{cancelVoiceCapture();transferController?.abort();});
@@ -1215,7 +1233,7 @@ $('history').addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.preventDefault();chooseMsg(heading.dataset.id,true)}
  }
 });
-const chatExportUI=createChatExportUI({$,t,getLocale,getAdapter:()=>adapter,getCurrent:()=>current,isBusy:()=>busy||settingsTransferBusy,setBusy:value=>{busy=value;updateSendAvailability();},confirm:confirmAction,onError:error,onSaved:async a=>{if(a===adapter){await refreshChats();if(currentChat()?.isSelf)await refreshHistory();}}});
+const chatExportUI=createChatExportUI({$,t,getLocale,getDefaults:()=>({...exportPrefs}),getAdapter:()=>adapter,getCurrent:()=>current,isBusy:()=>busy||settingsTransferBusy,setBusy:value=>{busy=value;updateSendAvailability();},confirm:confirmAction,onError:error,onSaved:async a=>{if(a===adapter){await refreshChats();if(currentChat()?.isSelf)await refreshHistory();}}});
 let chatMenuOpener=null,chatActionBusy=false;
 function patchChatMetadata(id,patch){
  const visible=dialogs.find(d=>d.id===id),cached=folderScan?.rows.get(id),detail=currentDetails?.id===id?currentDetails:null;

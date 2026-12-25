@@ -134,3 +134,81 @@ test('Takeout bounds inspected server rows even when all fall outside selected d
  const result=await exportTelegramChat({client,me,dialog,options:{...opts,to:'2000-01-01'}});
  const json=JSON.parse(await result.blob.text());assert.equal(inspected,5000);assert.equal(result.messages,0);assert.equal(result.partial,true);assert.equal(json.x32gram_export.scanned,5000);assert.ok(!finished.success);
 });
+
+test('Stream ZIP writes bounded parts exceeding the previous 32 MiB ceiling without constructing a Blob',async()=>{
+ const size=33*1024*1024,chunkSize=128*1024,parts=[];
+ let chunks=0,writing=false,completedBytes=0;
+ const media={kind:'file',filename:'large.bin',size,downloadable:true};
+ const streamingSource={async *messages(){yield row(9,{media});yield row(8,{restricted:true,text:'SECRET'});},async download(){assert.fail('aggregate download must not be used')},async *downloadChunks(){
+  for(let offset=0;offset<size;offset+=chunkSize){
+   assert.equal(writing,false); // Previous output has been awaited.
+   chunks++;yield new Uint8Array(chunkSize).fill(chunks%251);
+  }
+ }};
+ const result=await buildChatExport({chat,options:{...opts,fileMiB:64,mediaMiB:128,format:'both',media:['file']},source:streamingSource,write:async bytes=>{
+  assert.equal(writing,false);writing=true;assert.ok(bytes.length<=chunkSize+2048);
+  parts.push(bytes.slice());completedBytes+=bytes.length;await Promise.resolve();writing=false;
+ }});
+ assert.equal(result.streamed,true);assert.equal(result.blob,undefined);assert.equal(result.partial,false);
+ assert.equal(result.protectedSkipped,1);assert.ok(completedBytes>size);assert.equal(chunks,size/chunkSize);
+ const zipped=unzipSync(new Uint8Array(await new Blob(parts).arrayBuffer()));
+ assert.equal(zipped['files/9-large.bin'].length,size);
+ assert.equal(zipped['files/9-large.bin'][0],1);
+ assert.equal(zipped['files/9-large.bin'][chunkSize],2);
+ assert.equal(zipped['files/9-large.bin'].at(-1),chunks%251);
+ assert.equal(JSON.parse(strFromU8(zipped['result.json'])).x32gram_export.partial,false);
+ assert.ok(!strFromU8(zipped['messages.html']).includes('SECRET'));
+});
+test('Stream cap skips oversized selected media and identifies partial output in metadata',async()=>{
+ let downloaded=false;const parts=[],media={kind:'file',filename:'too-big.bin',size:33*1024*1024,downloadable:true};
+ const result=await buildChatExport({chat,options:{...opts,fileMiB:64,mediaMiB:32,media:['file']},source:{async *messages(){yield row(1,{media});},async *downloadChunks(){downloaded=true;}},write:bytes=>parts.push(bytes.slice())});
+ assert.equal(downloaded,false);assert.equal(result.partial,true);assert.equal(result.mediaSkipped,1);
+ const zipped=unzipSync(new Uint8Array(await new Blob(parts).arrayBuffer()));
+ assert.equal(JSON.parse(strFromU8(zipped['result.json'])).x32gram_export.partial,true);
+});
+test('Stream read failure, invalid size, write failure and cancellation reject rather than report a corrupt archive as complete',async()=>{
+ const media={kind:'file',filename:'file.bin',size:4,downloadable:true},options={...opts,media:['file']};
+ for(const mode of ['read','short','oversize','write','cancel']){
+  const abort=new AbortController();
+  await assert.rejects(buildChatExport({chat,options,signal:abort.signal,source:{async *messages(){yield row(1,{media})},async *downloadChunks(){
+   if(mode==='read')throw Error('read failed');
+   yield new Uint8Array(mode==='short'?3:mode==='oversize'?5:4);
+   if(mode==='cancel')abort.abort();
+  }},write:async()=>{if(mode==='write')throw Error('disk failed')}}));
+ }
+});
+test('Stream JSON directly without Blob; memory fallback honors chosen lower cap',async()=>{
+ const parts=[];
+ const result=await buildChatExport({chat,options:opts,source:source([row(5)]),write:bytes=>parts.push(bytes.slice())});
+ assert.equal(result.blob,undefined);assert.equal(result.streamed,true);
+ assert.equal(JSON.parse(await new Blob(parts).text()).messages[0].id,5);
+ let read=false;const media={kind:'file',size:10*1024*1024,downloadable:true};
+ const fallback=await buildChatExport({chat,options:{...opts,media:['file'],fileMiB:16,mediaMiB:8},source:source([row(1,{media})],async()=>{read=true;return new Uint8Array()} )});
+ assert.equal(read,false);assert.equal(fallback.partial,true);assert.ok(fallback.blob instanceof Blob);
+});
+test('Takeout streaming uses chunked authorized GetFile with bounded parts and no fallback to ordinary downloads',async()=>{
+ const size=128*1024+4,parts=[],calls=[];
+ const doc=new Api.Document({id:5n,accessHash:6n,fileReference:Buffer.from([1]),date:now,mimeType:'application/octet-stream',size:BigInt(size),dcId:4,attributes:[new Api.DocumentAttributeFilename({fileName:'chunk.bin'})]});
+ const client={invoke:async(request,dc)=>{
+  assert.ok(request.getBytes().length>0);
+  if(request.className==='account.InitTakeoutSession'){assert.equal(Number(request.fileMaxSize),512*1024*1024);return {id:1n};}
+  assert.equal(request.className,'InvokeWithTakeout');let q=request.query;
+  if(q.className==='messages.GetSplitRanges')return [new Api.MessageRange({minId:1,maxId:20})];
+  if(q.className==='InvokeWithMessagesRange')return {messages:q.query.offsetId===0?[raw(5,now,new Api.MessageMediaDocument({document:doc}))]:[],users:[other],chats:[]};
+  if(q.className==='upload.GetFile'){assert.equal(dc,4);assert.equal(q.limit,128*1024);calls.push(Number(q.offset));return {bytes:new Uint8Array(Math.min(q.limit,size-Number(q.offset))).fill(13)}}
+  if(q.className==='account.FinishTakeoutSession'){assert.equal(q.success,true);return true;}
+  assert.fail(q.className);
+ }};
+ const art=await exportTelegramChat({client,me,dialog,options:{...opts,media:['file'],fileMiB:512,mediaMiB:512},write:bytes=>parts.push(bytes.slice())});
+ assert.equal(art.streamed,true);assert.deepEqual(calls,[0,128*1024]);
+ assert.equal(unzipSync(new Uint8Array(await new Blob(parts).arrayBuffer()))['files/5-chunk.bin'].length,size);
+});
+test('Export size choices remain device bounded and localized',async()=>{
+ const {chatExportLimits,MAX_BUFFER_ARCHIVE_BYTES,supportsExportStream}=await import('../src/export-limits.mjs');
+ assert.equal(chatExportLimits({stream:true,mediaMiB:2048}).mediaBytes,2048*1024*1024);
+ assert.equal(chatExportLimits({mediaMiB:2048}).mediaBytes,32*1024*1024);
+ assert.equal(chatExportLimits({mediaMiB:64}).archiveBytes,MAX_BUFFER_ARCHIVE_BYTES);
+ assert.equal(supportsExportStream({}),false);assert.equal(supportsExportStream({showSaveFilePicker(){}}),true);
+ for(const {code} of LANGUAGES){setLocale(code);for(const key of ['聊天匯出大小上限','附件總大小上限','直接串流儲存至本機','已串流儲存部分匯出：{count} 則訊息。']){assert.ok(t(key));if(code!=='zh-Hant')assert.notEqual(t(key),key);}}
+ setLocale('zh-Hant');
+});

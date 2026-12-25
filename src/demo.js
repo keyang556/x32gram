@@ -6,7 +6,8 @@ import {normalizeRichMessage,richMessageText} from './rich-message.mjs';
 import {pinnedPage,pinScopes} from './message-pin.mjs';
 import {searchRequest,searchPage} from './chat-search.mjs';
 import {deletionScopes} from './message-delete.mjs';
-import {buildChatExport,EXPORT_LIMITS} from './chat-export.mjs';
+import {buildChatExport} from './chat-export.mjs';
+import {MAX_BUFFER_ARCHIVE_BYTES} from './export-limits.mjs';
 import {createSettingsSync,SETTINGS_FILENAME} from './settings-sync.mjs';
 import {scanDialogBatches} from './chat-folders.mjs';
 import {accountUploadBytes,writeDownload} from './file-transfers.mjs';
@@ -32,19 +33,20 @@ export function demoAdapter() {
  const lastIds=new Map(Object.entries(histories).map(([id,rows])=>[id,Math.max(0,...rows.map(m=>m.id))]));
  const nextId=id=>{const next=(lastIds.get(id)||0)+1;lastIds.set(id,next);return next;};
  const exportInfo=id=>{const d=dialogs.find(x=>x.id===id);return d?{id:d.id,bareId:d.id,name:d.name,isSelf:!!d.isSelf,public:false,restricted:!!d.restricted,exportType:d.isSelf?'saved_messages':d.type==='group'?'private_group':'personal_chat'}:null;};
- const exportChat=(id,options,signal,onProgress,labels)=>{
+ const exportChat=(id,options,signal,onProgress,labels,write)=>{
   const chat=exportInfo(id);if(!chat)throw Error('CHAT_EXPORT_RESTRICTED');
-  return buildChatExport({chat,options,signal,onProgress,labels,source:{
+  return buildChatExport({chat,options,signal,onProgress,labels,write,source:{
    async *messages(){for(const m of [...list(id)].reverse()){
     const blob=m.file?.blob||(m.file?.name==='report.txt'?new Blob(['OpenChat demo file\n']):null);
     const media=m.file?{kind:'file',filename:m.file.name,size:blob?.size||m.file.size,downloadable:!!blob,blob}:null;
     yield {...m,media};
    }},
+   async *downloadChunks(media){if(!media.blob)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');for(let i=0;i<media.blob.size;i+=128*1024)yield new Uint8Array(await media.blob.slice(i,i+128*1024).arrayBuffer());},
    async download(media){if(!media.blob)throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');return new Uint8Array(await media.blob.arrayBuffer());}
   }});
  };
  const saveChatExport=async(artifact,caption,signal,onProgress=()=>{})=>{
-  if(signal?.aborted||!artifact?.blob?.size||artifact.blob.size>EXPORT_LIMITS.archiveBytes)throw Error('CHAT_EXPORT_INVALID');
+  if(signal?.aborted||!artifact?.blob?.size||artifact.blob.size>MAX_BUFFER_ARCHIVE_BYTES)throw Error('CHAT_EXPORT_INVALID');
   const target=list('2'),message={id:nextId('2'),sender:'我',text:caption,date:Math.floor(Date.now()/1000),out:true,file:{name:artifact.filename,size:artifact.blob.size,kind:'文件',blob:artifact.blob}};
   target.push(message);dialogs.find(d=>d.isSelf).latest={id:message.id,out:true};onProgress(1);return {id:message.id};
  };

@@ -3,7 +3,8 @@
 import {normalizeMessageSpoilers} from './message-spoilers.mjs';
 import {normalizeRichMessage,richMessageText} from './rich-message.mjs';
 import {Api,utils} from 'teleproto';
-import {buildChatExport,exportOptions,EXPORT_LIMITS} from './chat-export.mjs';
+import {buildChatExport,exportOptions} from './chat-export.mjs';
+import {chatExportLimits} from './export-limits.mjs';
 import {abortIfRequested} from './file-transfers.mjs';
 
 function displayName(entity){return entity?.title||[entity?.firstName,entity?.lastName].filter(Boolean).join(' ')||entity?.username||'';}
@@ -80,10 +81,11 @@ function makeTakeoutFlags(chat,options){
 }
 function delayed(e){return e?.constructor?.name==='TakeoutInitDelayError'||/TAKEOUT_INIT_DELAY/.test(String(e?.errorMessage||''));}
 const callOptions=signal=>({abortSignal:signal,timeout:20000,floodSleepThreshold:0,maxRetryCount:1});
-export async function exportTelegramChat({client,me,dialog,options,signal,onProgress,labels}){
+export async function exportTelegramChat({client,me,dialog,options,signal,onProgress,labels,write}){
  const chat=describeExportChat(dialog,String(me.id));
  if(!chat||chat.restricted||!dialog.inputEntity)throw Error('CHAT_EXPORT_RESTRICTED');
- const o=exportOptions(options,chat);
+ const o=exportOptions(options,chat),limits=chatExportLimits({stream:typeof write==='function',mediaMiB:options.mediaMiB});
+ o.fileBytes=Math.min(o.fileBytes,limits.fileBytes);
  abortIfRequested(signal);
  let id,result;
  try{
@@ -107,8 +109,8 @@ export async function exportTelegramChat({client,me,dialog,options,signal,onProg
      let offsetId=0;
      for(;;){
       abortIfRequested(signal);
-      if(++pages>110||source.inspected>=EXPORT_LIMITS.scanned){source.partial=true;return;}
-      const base={peer:dialog.inputEntity,offsetId,addOffset:0,limit:Math.min(100,EXPORT_LIMITS.scanned-source.inspected),maxId:0,minId:0,hash:0};
+      if(++pages>110||source.inspected>=limits.scanned){source.partial=true;return;}
+      const base={peer:dialog.inputEntity,offsetId,addOffset:0,limit:Math.min(100,limits.scanned-source.inspected),maxId:0,minId:0,hash:0};
       const query=o.ownOnly?new Api.messages.Search({...base,q:'',fromId:new Api.InputPeerSelf(),filter:new Api.InputMessagesFilterEmpty(),minDate:o.from??0,maxDate:o.until??0}):
        new Api.messages.GetHistory({...base,offsetDate:offsetId===0?(o.until??0):0});
       const page=await invoke(new Api.InvokeWithMessagesRange({range,query}));
@@ -130,20 +132,24 @@ export async function exportTelegramChat({client,me,dialog,options,signal,onProg
      }
     }
    },
-   async download(media){
-    if(!media.downloadable||!Number.isSafeInteger(media.size)||media.size<=0||media.size>Math.min(o.fileBytes,EXPORT_LIMITS.fileBytes))throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
-    const output=new Uint8Array(media.size),chunk=128*1024;
-    for(let offset=0;offset<output.length;offset+=chunk){
+   async *downloadChunks(media){
+    if(!media.downloadable||!Number.isSafeInteger(media.size)||media.size<=0||media.size>Math.min(o.fileBytes,limits.fileBytes))throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
+    const chunk=128*1024;
+    for(let offset=0;offset<media.size;offset+=chunk){
      abortIfRequested(signal);
      const part=await invoke(new Api.upload.GetFile({location:media.location,offset,limit:chunk}),media.dcId);
      const bytes=part?.bytes;
-     if(!(bytes instanceof Uint8Array)||bytes.byteLength!==Math.min(chunk,output.length-offset))throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
-     output.set(bytes,offset);
+     if(!(bytes instanceof Uint8Array)||bytes.byteLength!==Math.min(chunk,media.size-offset))throw Error('CHAT_EXPORT_MEDIA_UNAVAILABLE');
+     yield bytes;
     }
+   },
+   async download(media){
+    const output=new Uint8Array(media.size);let offset=0;
+    for await(const bytes of source.downloadChunks(media)){output.set(bytes,offset);offset+=bytes.length;}
     return output;
    }
   };
-  result=await buildChatExport({chat,options,source,signal,onProgress,labels});
+  result=await buildChatExport({chat,options,source,signal,onProgress,labels,limits,write});
  }catch(e){if(signal?.aborted)abortIfRequested(signal);if(delayed(e))throw Error('CHAT_EXPORT_TAKEOUT_DELAY');throw e;}
  finally{
   if(id!=null){
