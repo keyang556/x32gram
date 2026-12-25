@@ -1,0 +1,96 @@
+# User guide
+
+[Home](../README.md) · [繁體中文首頁](../README.zh-Hant.md)
+
+This is the current user-facing guide. Try the offline demo before connecting a test account. The [privacy guide](PRIVACY.md) describes account and storage risks.
+
+## Navigation and layout
+
+- Chat list: Up/Down, Home/End, Enter or Right.
+- Message list: chronological older to newer. Up/Down moves **exactly one message**; Home/End and PageUp/PageDown jump; focus remains on the same message ID when older or new messages are added. Enter, Shift+F10 or context menu opens actions. Left returns to chats; Right or Escape enters composer.
+- Composer: Escape returns to the selected message. Ctrl+Enter sends; Enter inserts a line break; composition events do not submit.
+- Chat list has a single tab stop; message history uses level-three section headings and native level-four desktop message headings. On desktop, only the selected message and its independent download, link, original-message and final options controls participate in sequential keyboard focus. Arrow keys change the selected message; Tab leaves the list after its selected row controls. On mobile, all messages and their relevant independent controls remain accessible by swipe. NVDA browse mode can use 3 for sections and unread dividers, 4 for individual messages, or H for any heading. Each heading exposes sender where relevant, reply recipient, current text/file, original message, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
+- NVDA in focus mode should pass arrow keys to the page; use NVDA+Space if the browser's virtual cursor intercepts them. Manual NVDA / Narrator / TalkBack tests are still required.
+- No focus stealing on incoming messages; status text, visible focus styles, native modal restoration. Contrast checked against stated palette; not a WCAG certification.
+- Presentation is configurable: Automatic (compact viewport or coarse pointer), Desktop or Mobile. Mobile displays one pane at a time with a Back button. Screen-reader activation, touch long-press or keyboard menu keys open the same message-action dialog. The browser does not expose native Android custom accessibility actions.
+- Settings → General Settings → Focus when opening a chat: unread divider (default), last message, or message input. Empty chats fall back to the composer. The unread boundary uses a pre-read snapshot, with explicit partial-backlog notices if older unread messages are not loaded. Merely opening a chat does not mark the latest read; deliberate focus advances the watermark. Historical windows never acknowledge reads.
+- Replies announce recipient, then current message, then original message and status/time. Unloaded same-chat originals can open a bounded historical window without losing the draft; cross-chat or unavailable originals are not guessed.
+- The composer label adapts to normal sending, editing or replying; replies name the original author rather than the group. Original text remains a separate preview.
+- Rich Message content retains authored H1–H6, lists, quotes, selected inline formatting and preformatted text in a bounded DOM renderer. Desktop starts expanded; mobile offers a separate disclosure. Unsupported blocks are identified; no remote media or raw HTML is loaded. Rich content cannot be flattened by plain text editing.
+- Shortcut guidance is consolidated in Keyboard Help, avoiding repeated shortcut announcements; browser and physical screen-reader behavior must still be tested.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Up / Down | Move by one chat or one message. |
+| Home / End | Move to first / last loaded item. |
+| PageUp / PageDown | Jump within message history. |
+| Enter / Right (chat list) | Open selected chat. |
+| Left (message list) | Return to chats. |
+| Right / Escape (message list) | Focus composer. |
+| Escape (composer) | Return to selected message. |
+| Enter / Shift+F10 / Menu key (message) | Open message actions. |
+| Shift+F10 / Menu key (chat) | Open chat actions. |
+| Delete (message) | Open deletion confirmation. |
+| Ctrl+Enter | Send message. |
+| Ctrl/Cmd+0 | Saved Messages. |
+| Ctrl/Cmd+9 | Toggle archived chats. |
+| Ctrl/Cmd+F | Filter loaded chats. |
+| Ctrl/Cmd+Shift+F | Search within current chat. |
+| Alt+Up / Down | Previous / next chat. |
+| Ctrl/Cmd+Alt+Home / End | First / last chat. |
+| Ctrl/Cmd+backslash | Chat menu. |
+| Ctrl/Cmd+Shift+Up / Down | Cycle folder choices. |
+| Ctrl+R | Begin recording; second press stops and sends after preparation. |
+| Ctrl+D | Cancel a pending or prepared recording. |
+| Alt+Y / Alt+N / Alt+A | Accept / decline or hang up / toggle microphone mute (experimental calls). |
+
+Browser or operating-system shortcuts may take precedence. Native buttons remain available. Ctrl+Enter honors disabled send state; composition events must not submit. Text fields and other native controls keep their expected behavior.
+
+## Chats and messages
+
+- Chats announce pinned, muted, archived, verified, scam/fake, third-party verification, Premium, bot, forum and unread/mention/reaction states when returned by Telegram. Outgoing read status is shown only where supported by an authoritative server watermark.
+- Saved Messages, chat pin/archive/mute and read/unread actions are available in chat menus. Folders use actual server definitions, in server order; membership loading is bounded, supports explicit includes/excludes and pins, and announces incomplete scans. This is a read-only folder view, not folder creation/editing/reordering.
+- Open Global Search for server-backed search with file, photo/video, link, audio and voice filters. Current-chat search uses pages of up to 30 results; choose a result to open its exact historical context. New chat can find by username/name or browse contacts, without automatically creating contacts or joining groups. Shared media provides exact message jumps and eligible direct downloads.
+- Reply, edit, pin/unpin messages, separately show latest 50 pinned messages (truncation announced), and delete only with applicable scope after confirmation. Cancel starts focused. Success is verified against the same peer; uncertain network outcomes are explicit. Draft text remains when switching chats or performing operations.
+- Forward to an explicit chosen recipient; filter loaded ordinary/archived chats or Saved Messages, load more when necessary, then confirm. Protected or service messages are not forwarded.
+- Spoiler text and overlapping link destinations stay concealed in summaries, searches, reply previews and exports until explicitly revealed. Eligible messages have an independent reveal/hide control.
+- New/edit/pin/folder updates are reconciled in bounded windows; unknown peers are resolved authoritatively. Reconnect reconciles the loaded window; an offline gap can require reopening newest history explicitly. No focus stealing on incoming messages.
+
+## Attachments and batch operations
+
+- Up to ten attachments, removable individually. Default sends documents separately with caption on the first; experimental native group sending verifies returned grouping IDs. Unattempted files remain available for retry, but attempted and unconfirmed files are not automatically retried.
+- Upload size uses Telegram account configuration and Premium status; the fallback in Teleproto 1.237.0 is 4000/8000 parts of 512 KiB (2000/4000 MiB). The server is authoritative. Uploads above 10 MiB use sliced buffers; eligible downloads above 128 MiB require a supported native Save File Picker. Progress announces ten-percent increments; cancellation is supported until upload commit or download completion.
+- Select multiple messages from chat/message menus; select up to 20 currently loaded messages (up to 200 displayed around focus). Download eligible attachments as one ZIP (32 MiB maximum); forward to an explicit recipient or delete with applicable scope. Operations refetch exact messages, honor restrictions, do not retry uncertain sends, and never label an incomplete ZIP complete.
+
+## Voice messages and calls
+
+Ctrl+R starts recording and a second Ctrl+R stops and explicitly sends it after successful preparation; Ctrl+D cancels a pending or prepared recording. These shortcuts are limited to the conversation and ignored during composition, held-key repeats, and modal dialogs; the browser may reserve them. Native Start/Stop, Cancel, Preview and Send controls remain available. Record only on explicit activation; live status and elapsed time are visible. Cancel on chat switch, backgrounding during microphone capture, a modal, call startup/acceptance, logout or page departure. Already captured audio is processed locally. Use a mono Ogg Opus voice note; if Chromium records WebM Opus, lazily remux with the pinned MPL-2.0 [Mediabunny](https://github.com/Vanilagy/mediabunny) dependency (see its license in static/licenses). Never just rename WebM to Ogg. Stereo is converted only when real browser codec support is available; unsupported formats fail closed. Maximum 10 minutes/16 MiB, actual Telegram limits and rights are authoritative. Teleproto sends the genuine voice attribute and duration; no invented waveform. Eligible non-restricted received voice notes have a separate Play control and temporary native player; no protected-content playback/download bypass. Stopping/logout/chat switch clears the player. Calls and message recording are mutually exclusive while using the microphone.
+
+Experimental one-to-one voice calls are opt-in and require HTTPS, Web Crypto, WebRTC and microphone capability. Eligible private non-bot/non-self chats support dialing, answer/decline, mute/unmute and hang up. No video/group calls. Compare the four Telegram verification symbols with the other caller. The microphone is only requested on dial/answer; hang up before closing the page. If autoplay is blocked, use Play remote audio. See [Call implementation](../CALLS.md) for protocol design and limitations; actual live Telegram interoperability is still unverified.
+
+## Export chat history
+
+Open a conversation's chat menu and choose Export chat history. The native dialog offers HTML, JSON or both; optional inclusive local start and end dates; an own-message filter; photos, videos, voice messages, video messages, stickers, GIFs and other files; and an adjustable per-file limit (default 8 MiB) bounded by the chosen attachment aggregate limit. Choose direct streamed local saving when supported, or buffered download / Saved Messages. Selecting any attachment categories or both formats creates a ZIP archive with `messages.html` and/or `result.json` plus relative attachment paths, following the [Telegram Desktop settings design](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/export/export_settings.h) and the [single-chat JSON schema](https://core.telegram.org/import-export). Public groups/channels are always own-message-only. The HTML is escaped offline content, with no scripts, remote links or automatic media loads; untrusted attachment files are not executed or embedded.
+
+This is a bounded, single-chat browser export, not Telegram Desktop's full account export. Each job checks at most 5,000 messages, includes at most 2,000 messages, and uses bounded metadata/archive sizes. Settings → Data and Storage lets you choose the device-local attachment aggregate limit: buffered download / Saved Messages 8, 16, 32 (default), or 64 MiB; direct streaming 32, 128, 512 (default), 1024, or 2048 MiB. The values can be overridden per export. These limits are deliberately device-local and not synchronized by settings backup. A hard limit marks the export partial in status and HTML/JSON metadata (buffered filenames also contain -partial); a streaming write/read error aborts the entire destination instead of producing a corrupt ZIP. Narrow and split the dates for larger histories. Protected, disappearing or otherwise restricted messages are omitted completely; selected unavailable/unknown-size/over-limit files are counted and never downloaded in violation of the selected size. Migrated-chat history, separate forum-topic exports, custom emoji referenced in text, reactions, full rich-text formatting, file-reference refresh and CDN redirects are not yet handled. JSON contains a documented subset of the Telegram schema, plus x32gram_export completeness metadata.
+
+Live exports use Telegram's [Takeout API](https://core.telegram.org/api/takeout), with only the selected peer data flags, split ranges, takeout-wrapped history/search and media requests, and session finish on success or cancellation. Telegram may require a security waiting period or confirmation on another logged-in device. There is no fallback bulk download path when Takeout is blocked. Direct streaming uses the browser's native Save File Picker and transactional writable file, sequentially writes bounded 128 KiB Telegram file parts into a pass-through ZIP, then commits only on success. No full archive Blob is created in streaming mode. Unsupported browsers and Saved Messages use a bounded local in-memory artifact: download explicitly or separately confirm the upload. The actual account upload limit still applies. No file is uploaded automatically; a copy in Saved Messages may contain other people's chat data. Mocked Takeout TL serialization and the synthetic offline demo are tested; real-account permissions, actual transfer and physical screen-reader behavior remain unverified.
+
+## Settings and interface languages
+
+Settings centralizes Account, Notifications and Sounds, Privacy and Security, General Settings, Chat Folders, Call Settings, Language, and Data and Storage. Escape from a subsection returns to the category list; Close restores focus. Mobile settings are full-height. Logout is under Settings.
+
+- First visit follows the browser language, with English fallback. Choose English, Traditional Chinese, Simplified Chinese, Spanish, Russian or Ukrainian using the language dropdown. Preferences are kept only in local browser storage; changing language does not log out or erase input. Message text, names and files are not machine-translated. x32gram's own complete fallback catalog works before login and in the offline demo.
+- When connected to Telegram, the client attempts to get a small allowlist of semantically matching terms from the official Web K/shared web language pack via [langpack.getStrings](https://core.telegram.org/method/langpack.getStrings), using the existing authorized Teleproto connection. It accepts only expected plain strings, rejects formatter/control markup, and keeps the local translation for missing or unavailable terms. The complete crowdsourced packs are not bundled. Actual server-side language retrieval still needs live account testing.
+
+[Privacy and settings backup](PRIVACY.md) · [Sound options](SOUNDS.md)
+
+## Known limitations and release gates
+
+The client implements experimental authentication, dialog list/open, fetch/send/attach/read acknowledgements, new-message events, and sponsored-message retrieval for broadcast channels (a channel is not opened if retrieval fails). A live account has not yet been used to verify these capabilities; the project is not a secure daily driver.
+
+Still missing or incomplete: QR login, multi-account, folder creation/editing/reordering, video/group calls, confirmed live voice interoperability, message reactions and polls, full formatting, threads/topics, multiple-recipient forwarding, general video/music playback, cross-browser large-file streaming and full channel advertising compliance review.
+
+The [accessibility checklist and evidence](../ACCESSIBILITY.md) distinguish synthetic browser and automated checks from physical NVDA, Narrator, JAWS, TalkBack, Firefox and actual mobile browser testing. Do not advertise WCAG conformance or Web K parity without real comparisons.
