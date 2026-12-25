@@ -21,7 +21,7 @@ test('new cues opt-in and typing separate five second throttle',async()=>{
  assert.equal(await player.play('typing'),false);
 });
 test('x32 preset covers every event with its own cue; saved Off choices stay off',()=>{
- const preset=soundPreset('x32'),base=SOUND_EVENTS.filter(e=>!Object.hasOwn(CONTEXT_SOUND_EVENTS,e)),paths=base.map(e=>soundPath({choices:preset},e));
+ const preset=soundPreset('x32'),base=SOUND_EVENTS.filter(e=>!Object.hasOwn(CONTEXT_SOUND_EVENTS,e)&&e!=='call_connected'),paths=base.map(e=>soundPath({choices:preset},e));
  assert.ok(base.every(e=>preset[e]==='x32'));assert.equal(new Set(paths).size,base.length);
  assert.ok(Object.keys(CONTEXT_SOUND_EVENTS).every(e=>preset[e]==='inherit'));
  assert.equal(soundPath({choices:preset},'call_error'),'sounds/x32/call_error.wav');

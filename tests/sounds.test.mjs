@@ -64,7 +64,7 @@ test('Event choices list real platform assets only and migrate older profiles',(
  assert.equal(validSoundChoice('notification','android'),false);
  assert.equal(validSoundChoice('call_outgoing',['android']),false);
  assert.equal(normalizeSoundSettings({scheme:'minimal'}).scheme,'x32');
- assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]===(validSoundChoice(e,'x32')?'x32':'inherit')));
+ assert.ok(SOUND_EVENTS.every(e=>normalizeSoundSettings({scheme:'minimal'}).choices[e]===(validSoundChoice(e,'x32')?'x32':e==='call_connected'?'off':'inherit')));
  const mixed=normalizeSoundSettings({choices:{...choices,call_busy:'android',sent:'off',received:'x32'}});
  assert.equal(mixed.scheme,'custom');assert.equal(mixed.choices.call_busy,'android');
  const repaired=normalizeSoundSettings({scheme:'x32',choices:{...mixed.choices,call_busy:'removed-id',received:'minimal',call_incoming:'android'}});assert.equal(repaired.choices.call_busy,'desktop');assert.equal(repaired.choices.received,'x32');assert.equal(repaired.choices.call_incoming,'desktop');assert.equal(repaired.choices.sent,'off');
@@ -100,7 +100,7 @@ test('Per-event source aliases deduplicate identical official sound files',async
 
 test('x32 remains the canonical author scheme and label; legacy minimal resolves without resetting',async()=>{
  const {soundOptionLabel,canonicalSoundId}=await import('../src/sounds.mjs');
- assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','teepee','off']);
+ assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','teepee','off','signal','element']);
  for(const event of SOUND_EVENTS.filter(e=>validSoundChoice(e,'x32'))){
   assert.equal(soundOptionLabel(event,'x32'),'x32');
   assert.match(SOUND_OPTIONS[event].x32,/^sounds\/x32\//);
@@ -136,4 +136,42 @@ test('Teepee preset has all ten original functional cues and explicit contextual
  const {encodeSettings,decodeSettings}=await import('../src/settings-sync.mjs');
  const roundtrip=decodeSettings(encodeSettings({language:'en',layout:'mobile',entryFocus:'composer',sounds:{volume:.32,choices:mixed.choices}}));
  assert.deepEqual(roundtrip.sounds.choices,mixed.choices);
+});
+
+test('Signal / Element presets deduplicate equivalent cross-client source options and preserve old configurations',async()=>{
+ const {soundPath,soundOptionLabel,resolveSoundChoice}=await import('../src/sounds.mjs');
+ const signal=normalizeSoundSettings({scheme:'signal'}),element=normalizeSoundSettings({scheme:'element'});
+ assert.equal(signal.scheme,'signal');assert.equal(element.scheme,'element');
+ assert.equal(signal.choices.call_connected,'signal-android');
+ assert.equal(element.choices.call_connected,'off');
+ assert.equal(soundPath(signal,'call_outgoing'),'sounds/ios/voip_ringback.mp3');
+ assert.equal(soundPath(signal,'call_connecting'),'sounds/ios/voip_ringback.mp3');
+ assert.equal(soundPath(element,'notification'),'sounds/element/web_message.mp3');
+ assert.equal(element.choices.call_end,'desktop');
+ assert.equal(resolveSoundChoice('call_busy','signal-ios'),'ios');
+ assert.equal(resolveSoundChoice('call_end','tgx'),'ios');
+ assert.equal(resolveSoundChoice('voice_start','signal-android'),'signal-desktop');
+ assert.equal(resolveSoundChoice('notification','element-ios-fade'),'element-mobile-fade');
+ assert.match(soundOptionLabel('call_outgoing','ios'),/Signal iOS/);
+ assert.match(soundOptionLabel('notification','element-mobile'),/Android \/ iOS/);
+ assert.notEqual(SOUND_OPTIONS.notification['element-mobile'],SOUND_OPTIONS.notification['element-web']);
+ assert.equal(normalizeSoundSettings({scheme:'x32'}).choices.call_connected,'off');
+ for(const p of ['telegram','x32','teepee','off']){const old=soundPreset(p);delete old.call_connected;assert.equal(normalizeSoundSettings({choices:old}).scheme,p)}
+ const {encodeSettings,decodeSettings}=await import('../src/settings-sync.mjs');
+ const mixed={...signal.choices,notification:'element-mobile-fade',call_end:'signal-android'};
+ assert.deepEqual(decodeSettings(encodeSettings({language:'en',layout:'auto',entryFocus:'composer',sounds:{volume:.3,choices:mixed}})).sounds.choices,mixed);
+});
+test('Signal active-state connected cue stops ringback, is opt-in, and stays one-shot',async()=>{
+ const played=[];class FakeAudio{constructor(path){this.path=path;played.push(this)}pause(){this.paused=true}async play(){}}
+ const p=createSoundPlayer({AudioClass:FakeAudio,setIntervalFn:()=>1,clearIntervalFn:()=>{}});
+ p.configure({scheme:'signal'});
+ p.setCallCue('connecting');assert.equal(played.at(-1).loop,true);
+ const ringback=played.at(-1);
+ p.finishConnecting({connected:true});assert.equal(ringback.paused,true);
+ assert.match(played.at(-1).path,/android_connected.mp3$/);assert.equal(played.at(-1).loop,false);
+ const n=played.length;p.finishConnecting({connected:false});assert.equal(played.length,n);
+ p.setCallCue('end');assert.match(played.at(-1).path,/signal\/hangup.mp3$/);
+ p.stopCall();p.configure({scheme:'x32'});p.setCallCue('connecting');const old=played.length;
+ p.finishConnecting({connected:true});assert.equal(played.length,old);
+ p.stopCall();
 });

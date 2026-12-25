@@ -9,7 +9,7 @@ export const SETTINGS_SEARCH_LIMIT=20;
 const FORMAT='x32gram-settings';
 const languages=new Set(['auto','en','zh-Hant','zh-Hans','es','ru','uk']);
 const layouts=new Set(['auto','desktop','mobile']);
-const schemes=new Set(['telegram','x32','teepee','off']);
+const schemes=new Set(['telegram','x32','teepee','signal','element','off']);
 const invalid=()=>Error('SETTINGS_BACKUP_INVALID');
 function exactKeys(value,keys){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
