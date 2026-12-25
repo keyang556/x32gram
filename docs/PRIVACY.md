@@ -1,0 +1,42 @@
+# Privacy and security
+
+[Home](../README.md) · [User guide](USER-GUIDE.md)
+
+This experimental alpha is not independently security-audited. Do not connect sensitive conversations. Use an isolated test account for real Telegram testing.
+
+## Connections and credentials
+
+- Telegram authorization, messages and file contents travel directly from the browser to Telegram over its TLS WebSockets, not to the static host. The hosting provider can still receive normal connection logs. Telegram handles its own sponsored-message view/click reporting.
+- Telegram API ID/hash are application credentials, **not** an account password, OTP or session token. They may be visible in a static deployed JavaScript bundle. Never publish a password, OTP, bot token, auth key or session string. For own deployments see [API configuration](DEVELOPMENT.md#telegram-application-credentials).
+- Login uses a native country selector and normalizes local/full-form phone numbers to E.164. The country defaults from browser locale. API hash and two-step verification fields have independent show-password controls that reset at login/close.
+- Default session state is in RAM. Refreshing loses the local session but may leave an authorized Telegram device session. Sign out or revoke through Telegram Devices.
+
+## Optional automatic sign-in
+
+The unchecked-by-default native checkbox authorizes local persistence of the Telegram `StringSession` bearer credential using AES-GCM with a nonextractable Web Crypto key in IndexedDB, scoped by deployment path. Custom deployment application credentials are encrypted with the session; the hosted application's public credentials need not be duplicated. No phone, OTP or two-step verification password is stored. Restoring calls connect/checkAuthorization, not an interactive sign-in. Disabling persistence or logging out clears stored data; remote revocation is attempted on logout. If local clearing or remote logout fails, the page explicitly warns the user to clear site data and revoke the old session in Telegram Devices. Encryption protects against accidental plaintext disclosure, **not** malicious same-origin code or someone who controls the device. GitHub Pages project paths share an origin, so only opt in on a trusted device with trusted same-origin deployments. Multi-tab synchronization, real account restore and independent security review are not established.
+
+## Browser notifications and permissions
+
+Notifications are optional and off by default. They require an explicit permission request and show a generic message (no chat name/content) only while the app stays connected and open in the background, for known unmuted chats and non-silent incoming messages. A narrowly scoped service worker handles notification clicks only; no caching/fetch interception, Push subscription, backend or closed-page message delivery. Test notification works without an account when the browser allows it. OS notification is silent; the existing Telegram and simple custom short-sound schemes remain separately configurable. Actual OS rendering and live events remain unverified.
+
+Microphone access and recording are initiated by explicit actions and separate from notifications. Closed-page push delivery is not provided. No own ad/analytics scripts or cookies. Settings store only the selected preferences, with sign-in data only if authorized.
+
+## Settings backup
+
+Settings → Data and Storage: export/import a small versioned JSON file or explicitly back up to and restore from Telegram Saved Messages. The current v3 format holds language, layout, entry focus, per-event sound choices and volume. v1/v2 backups remain accepted; older backups do not overwrite a preference they did not contain. No credentials, session keys, chat contents, device-specific permissions/opt-ins, or device-local export limits are included.
+
+Saved Messages backups are marked `X32GRAM_SETTINGS_V1` in the caption and described in the current language. Restore looks for own unforwarded documents with the expected filename and marker, strict schema and a 4 KiB bound; it searches only a limited set and asks before replacing preferences. There are no automatic uploads/background synchronization; delete old backup messages directly in Saved Messages. Unknown valid-form sound IDs are repaired to defaults, but arbitrary fields, credentials and malformed values are rejected.
+
+## Link review and protected content
+
+Ordinary external message links open a confirmation showing the canonical URL, domain and local warnings for mismatched text/host, HTTP, internationalized hosts and invisible/directional characters. Cancel is the initial focus. No site is fetched or checked for reputation until explicit navigation; no claim of safety, malware scanning or redirect detection. Native browser context menu actions and sponsored-message click reporting are unchanged. Reference: [Web K changelog](https://github.com/morethanwords/tweb/blob/master/CHANGELOG.md). Do not mirror authenticated threat intelligence feeds without redistribution permission.
+
+Protected/disappearing content is not offered for download/copy or forwarding; restricted messages are omitted from history exports. Telegram permissions are authoritative. A copy of a chat export sent to Saved Messages may contain other people's data; this requires separate explicit confirmation.
+
+## Privacy notices
+
+Read local storage notices before login or under Settings → Privacy and Security. Optional sign-in, notification, microphone and backups are initiated separately rather than a combined cookie prompt. The [EDPB FAQ](https://www.edpb.europa.eu/contact/frequently-asked-questions_en) and [2026 EDPB/EDPS Digital Omnibus opinion](https://www.edpb.europa.eu/system/files/documents/2026-02/edpb_edps_jointopinion_202602_digitalomnibus_en.pdf) informed this approach; the proposal is not assumed to be enacted law. This is not a GDPR compliance certification.
+
+## Optional local screen lock
+
+Settings → Privacy and Security → Local screen lock. Set a passcode of 6–128 characters; the browser stores a salted PBKDF2-SHA-256 verifier (310,000 iterations), never the passcode itself. It is local to this browser, not part of the settings export. Lock immediately, on reopening the page, or after 1/5/15/60 minutes of inactivity; Never auto-lock disables only the idle timer. Unlock with the passcode, or remove it by supplying the current passcode in settings. If forgotten, clear site data and revoke any old Telegram session using Telegram’s device settings. This is a privacy screen for this page, not encryption of chat/session storage, not OS authentication, and not protection against a person with developer tools or access to your browser profile. Other already-open tabs are not automatically locked.

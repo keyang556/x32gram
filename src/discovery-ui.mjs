@@ -1,3 +1,4 @@
+import {installResultNavigation} from './list-keyboard.mjs';
 import {DISCOVERY_LIMIT,DISCOVERY_PAGE_LIMIT,discoveryQuery,validGlobalCursor} from './discovery.mjs';
 import {boundedReplyContext} from './chat-actions.mjs';
 
@@ -6,6 +7,7 @@ export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer
  qWrap=$('discoveryQueryWrap'),kWrap=$('discoveryKindWrap'),kind=$('discoveryKind'),submit=$('discoverySubmit'),contactBtn=$('discoveryContacts'),
  results=$('discoveryResults'),heading=$('discoveryResultsTitle'),more=$('discoveryMore'),status=$('discoveryStatus'),error=$('discoveryError');
  let state=null,serial=0;
+ installResultNavigation({input:query,results:results,enabled:()=>!!state&&!state.pending&&d.open});
  const valid=s=>!!s&&state===s&&d.open&&s.a===getAdapter()&&(s.mode!=='shared'||s.id===getCurrent());
  const note=(key,vars)=>{status.textContent=t(key,vars)};
  const problem=key=>{error.textContent=t(key)};

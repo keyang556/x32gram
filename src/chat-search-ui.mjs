@@ -1,3 +1,4 @@
+import {installResultNavigation} from './list-keyboard.mjs';
 import {searchRequest,searchPage} from './chat-search.mjs';
 import {boundedReplyContext} from './chat-actions.mjs';
 
@@ -5,6 +6,7 @@ export function createChatSearchUI({$,t,getAdapter,getCurrent,isBusy,onJump,desc
  const d=$('chatSearchDialog'),q=$('chatSearchQuery'),form=$('chatSearchForm'),submit=$('chatSearchSubmit'),
        results=$('chatSearchResults'),heading=$('chatSearchResultsTitle'),more=$('chatSearchMore'),status=$('chatSearchStatus'),error=$('chatSearchError');
  let state=null,serial=0;
+ installResultNavigation({input:q,results:results,enabled:()=>!!state&&!state.pending&&d.open});
  const valid=s=>state===s&&d.open&&s.a===getAdapter()&&s.id===getCurrent();
  const note=(key,vars)=>{status.textContent=t(key,vars)};
  function clearResults(){

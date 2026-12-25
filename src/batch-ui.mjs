@@ -1,3 +1,4 @@
+import {installSelectNavigation} from './list-keyboard.mjs';
 import {BATCH_LIMIT,batchRows,batchCanForward,batchDownloadable,batchDeleteScopes,validateBatchRows,unchangedBatchMedia,buildBatchArchive,executeBatchDelete,boundedBatchRequest} from './batch-actions.mjs';
 import {uniqueDialogs} from './chat-folders.mjs';
 
@@ -100,6 +101,7 @@ export function createBatchUI({$,t,getAdapter,getChat,getHistory,getSelected,isB
   }catch{if(valid(s))text('無法載入轉傳目的地。')}
   finally{s.running=false;if(valid(s)){renderDestinations(s);search.focus();}}
  });
+ installSelectNavigation({input:search,select:dest,enabled:()=>valid(state)&&!state.running&&!state.done});
  search.addEventListener('input',()=>{if(valid(state)&&!state.running)renderDestinations(state)});
  dest.addEventListener('change',controls);
  send.addEventListener('click',async()=>{

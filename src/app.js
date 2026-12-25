@@ -1,3 +1,6 @@
+import {createShortcutSettings} from './shortcut-settings.mjs';
+import {createLocalLock} from './local-lock.mjs';
+import {installSelectNavigation} from './list-keyboard.mjs';
 import {createDiscoveryUI} from './discovery-ui.mjs';
 import {createBatchUI} from './batch-ui.mjs';
 import {sortedRecentDialogs,focusReadTarget,MAX_RECONCILE_MESSAGES} from './live-sync.mjs';
@@ -24,10 +27,10 @@ import {canSubmitMessage} from './composer.mjs';
 import {createCallUI} from './calls/ui.mjs';
 import {scopeFor,indexedSessionBackend,createRememberStore,restoreCredentials,appDescriptor,setPasswordVisibility} from './remember-session.mjs';
 import {applyMessageTabStops,orderMessageControls} from './message-focus.mjs';
-import {shortcutCommand,adjacentChat} from './shortcuts.mjs';
+import {adjacentChat} from './shortcuts.mjs';
 import {nextIndex,stableSelection} from './navigation.mjs';
 import {demoAdapter} from './demo.js';
-import {countryOptions,defaultCountry,normalizePhone} from './phone.mjs';
+import {countryOptions,defaultCountry,normalizePhone,matchCountries} from './phone.mjs';
 import {uniqueDialogs,sortedFolderDialogs,canForwardMessage,folderNeedsScan,FOLDER_SYNC_BATCH_LIMIT} from './chat-folders.mjs';
 import {messageSummary} from './message-summary.mjs';
 import {dialogBadges,noteDialogMessage,noteDialogRead,applyDialogPatch} from './dialog-status.mjs';
@@ -64,13 +67,23 @@ function applyStaticLocale(){
  for(const [node,key,original] of staticTexts)if(node.isConnected)node.nodeValue=original.replace(key,()=>t(key));
  for(const [el,attr,key] of staticAttrs)if(el.isConnected)el.setAttribute(attr,t(key));
 }
+const keyboardSettings=createShortcutSettings({$,t,read:readPreference,write:writePreference});
 const country=$('country');let options=[];
 function renderCountries(preserve=true){
  const selected=preserve?country.value:'';options=countryOptions(getLocale());country.replaceChildren();
- for(const item of options){const opt=document.createElement('option');opt.value=item.code;opt.textContent=item.name+' (+'+item.callingCode+')';country.append(opt)}
- country.value=options.some(x=>x.code===selected)?selected:defaultCountry(navigator.languages||[navigator.language]);updateCountry();
+ const active=options.some(x=>x.code===selected)?selected:defaultCountry(navigator.languages||[navigator.language]);
+ const matched=matchCountries(options,$('countrySearch').value);
+ const displayed=matched.some(x=>x.code===active)?matched:[options.find(x=>x.code===active),...matched].filter(Boolean);
+ for(const item of displayed){const opt=document.createElement('option');opt.value=item.code;opt.textContent=item.name+' (+'+item.callingCode+')';country.append(opt)}
+ country.value=active;updateCountry();$('countrySearchStatus').textContent=$('countrySearch').value.trim()?t('找到 {count} 個國家；請選擇國家。',{count:matched.length}):'';
 }
 function updateCountry(){const info=options.find(x=>x.code===country.value);$('countryPrefix').textContent=info?'+'+info.callingCode:'';}
+$('countrySearch').addEventListener('input',()=>renderCountries());
+$('countrySearch').addEventListener('keydown',e=>{
+ if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!['ArrowDown','ArrowUp'].includes(e.key))return;
+ const matches=matchCountries(options,$('countrySearch').value);if(!matches.length)return;
+ e.preventDefault();country.value=(e.key==='ArrowDown'?matches[0]:matches.at(-1)).code;country.dispatchEvent(new Event('change',{bubbles:true}));country.focus();
+});
 country.addEventListener('change',()=>{updateCountry();clearFieldErrors('phone')});renderCountries(false);applyStaticLocale();
 const sounds=createSoundPlayer();
 const savedSounds=readPreference('sounds',null);let soundSettings;try{soundSettings=normalizeSoundSettings(savedSounds===null?{}:JSON.parse(savedSounds))}catch{soundSettings=normalizeSoundSettings()}
@@ -98,6 +111,7 @@ $('soundVolume').addEventListener('input',()=>{soundSettings=normalizeSoundSetti
 for(const button of document.querySelectorAll('[data-preview-event]'))button.addEventListener('click',async()=>{$('soundStatus').textContent='';if(!await sounds.play(button.dataset.previewEvent,{preview:true}))$('soundStatus').textContent=t('播放音效失敗。請確認瀏覽器沒有阻擋音訊。')});
 // Browser permission is requested only when the user explicitly checks this control.
 const browserNotifications=createBrowserNotifications();
+let localLock={isLocked:()=>false};
 const enableNotificationControl=$('browserNotificationEnabled'),testNotificationControl=$('testBrowserNotification');
 browserNotifications.configure(readPreference('browserNotifications','false')==='true');
 let notificationStatusKey='',notificationPermissionPending=false,notificationTestPending=false;
@@ -131,7 +145,7 @@ function toggleSecret(id,button){
 $('showApiHash').addEventListener('click',()=>toggleSecret('apiHash','showApiHash'));
 $('showAuthPassword').addEventListener('click',()=>{if(!$('showAuthPassword').hidden)toggleSecret('authValue','showAuthPassword')});
 function restoreLogin(){
- $('login').reset();setPasswordVisibility($('apiHash'),$('showApiHash'),false);country.value=defaultCountry(navigator.languages||[navigator.language]);updateCountry();$('apiSettings').open=!deploymentConfig;
+ $('login').reset();renderCountries(false);setPasswordVisibility($('apiHash'),$('showApiHash'),false);country.value=defaultCountry(navigator.languages||[navigator.language]);updateCountry();$('apiSettings').open=!deploymentConfig;
  $('apiId').required=!deploymentConfig;$('apiHash').required=!deploymentConfig;
  updateAppConfigStatus();
 }
@@ -222,7 +236,7 @@ const dialogName=d=>d?.isSelf?t('我的收藏'):adapter?.demo?t(d?.name||'聊天
 const chatSeparator=()=>getLocale().startsWith('zh')?'，':', ';
 const dialogTitle=d=>[dialogName(d),...dialogBadges(d,t,{includeUnread:false})].filter(Boolean).join(chatSeparator());
 function refreshLocaleUI(){
- applyStaticLocale();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();
+ applyStaticLocale();keyboardSettings.render();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();
  $('langPackStatus').textContent=t('本機語言包');$('soundStatus').textContent='';renderNotificationSettings(notificationStatusKey);updateSounds();
  $('logout').textContent=t(adapter?.demo?'離開示範':'登出 Telegram');
  $('send').textContent=t(editId?'儲存編輯':'傳送');
@@ -385,7 +399,7 @@ const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,r
  onPhase:phase=>{setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
  shouldRing:()=>!['recording','requesting'].includes(voiceRecorder.getPhase()),
  notifyIncoming:stillIncoming=>{
-  if(isPageBackground())browserNotifications.show({body:t('收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>isPageBackground()&&stillIncoming()});
+  if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t('收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
  },onError:()=>say('通話失敗。請檢查麥克風、網路或對方的 Telegram 版本。')
 });
 
@@ -1040,6 +1054,7 @@ function showForwardPicker(id,message){
  $('forwardSearch').value='';$('forwardDestination').replaceChildren();$('forwardSend').disabled=true;$('forwardCancel').disabled=false;$('forwardMore').hidden=false;
  $('forwardDialog').showModal();$('forwardSearch').focus();loadForwardChoices(state);
 }
+installSelectNavigation({input:$('forwardSearch'),select:$('forwardDestination'),enabled:()=>!!forwardState&&!forwardState.sending&&!forwardState.loading});
 $('forwardSearch').addEventListener('input',renderForwardChoices);
 $('forwardDestination').addEventListener('change',()=>{$('forwardSend').disabled=!$('forwardDestination').value||!!forwardState?.sending});
 $('forwardMore').addEventListener('click',()=>{if(forwardState){forwardState.limit+=50;loadForwardChoices(forwardState)}});
@@ -1279,7 +1294,7 @@ $('chatFolders').addEventListener('change',()=>{const v=$('chatFolders').value;s
 $('refreshChats').addEventListener('click',async()=>{try{await refreshFolders();await refreshChats();say($('chatCount').textContent)}catch(e){fail(e)}});
 document.addEventListener('keydown',e=>{
  if(!adapter||busy)return;
- const command=shortcutCommand(e,{inModal:!!document.querySelector('dialog[open]'),inInput:!!e.target.closest?.('input,textarea,select,[contenteditable=true]')});
+ const command=keyboardSettings.command(e,{inModal:!!document.querySelector('dialog[open]'),inInput:!!e.target.closest?.('input,textarea,select,[contenteditable=true]')});
  if(!command)return;
  e.preventDefault();
  if(command==='saved'){openSaved();return}
@@ -1399,8 +1414,8 @@ async function begin(a){adapter=a;await callUi.bind(a);$('rememberSessionWrap').
  // never represented by a guessed chat ID or sender.
  if(!d){scheduleReconcile('dialogs');return;}
  const isNew=wasNew;
- if(eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})){
-  browserNotifications.show({body:t('收到新的 Telegram 訊息。'),lang:getLocale(),stillEligible:()=>eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})});
+ if(!localLock.isLocked()&&eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})){
+  browserNotifications.show({body:t('收到新的 Telegram 訊息。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})});
  }
  if(id===current){if(!m.out&&typingChat===id)clearTyping();const prior=history.find(x=>x.id===m.id);if(!prior?.edited||m.edited)merge([m]);renderHistory();if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d?.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:visible}));}}
  else if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:false}));}
@@ -1565,3 +1580,6 @@ async function startClient(){
  await resumeRemembered();
 }
 void startClient();
+
+let lockStorage;try{lockStorage=window.localStorage}catch{}
+localLock=createLocalLock({$,t,crypto:browserCrypto,storage:lockStorage,scope:sessionScope});

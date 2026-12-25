@@ -29,3 +29,9 @@ export function normalizePhone(number,country){
  if(!normalized||!/^\+?[0-9()\s.-]+$/.test(normalized))return null;
  try{const parsed=parsePhoneNumberFromString(normalized,{defaultCountry:country,extract:false});return parsed?.isPossible()&&!parsed.ext?parsed.number:null}catch{return null;}
 }
+
+export function matchCountries(rows,query){
+ const needle=String(query||'').normalize('NFKC').trim().toLocaleLowerCase();
+ if(!needle)return rows;const code=needle.replace(/^\+/,'');
+ return rows.filter(r=>r.name.toLocaleLowerCase().includes(needle)||r.code.toLocaleLowerCase()===needle||(/^\d+$/.test(code)&&String(r.callingCode).startsWith(code)));
+}

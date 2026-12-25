@@ -67,3 +67,11 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #batchItems input[type=checkbox]{width:1.25rem;height:1.25rem;flex:none;margin:.2rem 0 0;accent-color:var(--accent)}
 #batchItems label span{min-width:0}
 #batchArchive{display:inline-flex;min-height:2.75rem;align-items:center;padding:.45rem .65rem}
+
+/* Local privacy screen: hide underlying app and dialogs while locked. */
+[data-local-locked]{visibility:hidden!important;pointer-events:none!important}
+[data-local-locked]::backdrop{visibility:hidden!important}
+#localLockDialog::backdrop{background:var(--bg,#f3f4f6)}
+#localLockSettings fieldset label{display:block}
+
+#localLockSettings input[type=radio]{width:auto;margin-inline-end:.5rem}
