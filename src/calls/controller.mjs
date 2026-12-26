@@ -73,7 +73,7 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
   emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,videoCall:s.videoCall,camera:s.camera,cameraLive:s.cameraLive,cameraError:s.cameraError,ownVideo:s.ownVideo,remoteCamera:s.remoteCamera,remoteVideo:s.remoteVideo,error:undefined,endReason:undefined,...patch});
  }
  function newSession(peerId,peerName,outgoing,videoCall){
-  const s={peerId:String(peerId),peerName:String(peerName||peerId),outgoing,videoCall,camera:false,cameraLive:false,cameraError:false,cameraRequest:0,remoteCamera:false,phase:'idle',muted:false,closed:false,pendingUpdates:[],pendingSignals:[],signalBytes:0,queuedPackets:0,updateChain:Promise.resolve(),signalChain:Promise.resolve(),packetChain:Promise.resolve()};
+  const s={peerId:String(peerId),peerName:String(peerName||peerId),outgoing,videoCall,camera:false,cameraLive:false,cameraError:false,cameraRequest:0,cameraPending:0,remoteCamera:false,phase:'idle',muted:false,closed:false,pendingUpdates:[],pendingSignals:[],signalBytes:0,queuedPackets:0,updateChain:Promise.resolve(),signalChain:Promise.resolve(),packetChain:Promise.resolve()};
   current=s;return s;
  }
  function timeout(s,ms){s.cancelTimer?.();s.cancelTimer=setTimer(()=>{if(matches(s))void finish(s,'error','CALL_TIMEOUT','disconnect');},ms);}
@@ -124,13 +124,13 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  // and a camera that cannot be used never ends the call.
  async function applyCamera(s){
   if(!matches(s)||!s.connectedAt||!s.media)return;
-  const request=++s.cameraRequest,media=s.media;
+  const request=++s.cameraRequest,media=s.media;s.cameraPending++;
   try{await media.setVideoSource(s.camera?'camera':'none');}
   catch{
    if(!matches(s)||request!==s.cameraRequest)return;
    s.camera=false;s.cameraError=true;snapshot(s,s.phase);
    await media.setVideoSource('none').catch(()=>{});
-  }
+  }finally{s.cameraPending--;}
  }
  function enqueuePacket(s,packet){
   if(!matches(s)||!s.signaling||!(packet instanceof Uint8Array)||packet.length>MAX_INBOUND_PACKET_BYTES)return;
@@ -173,8 +173,9 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
      s.remoteStream=streams?.remoteAudio;
      s.remoteCamera=remote?.videoState==='active'||remote?.screencastState==='active';
      s.remoteVideo=s.remoteCamera?streams?.remoteVideo:undefined;
-     // Unplugged or its permission withdrawn, not switched off here.
-     if(s.cameraLive&&!cameraLive&&s.camera){s.camera=false;s.cameraError=true;}
+     // Unplugged or its permission withdrawn, not switched off here: while a
+     // choice is still carried out, this can be the end of an earlier one.
+     if(s.cameraLive&&!cameraLive&&s.camera&&!s.cameraPending){s.camera=false;s.cameraError=true;}
      s.cameraLive=cameraLive;s.ownVideo=cameraLive?streams?.ownVideo:undefined;
      // The locally requested state is authoritative; report upstream muted state only once mic is absent.
      if(s.track?.readyState==='ended')s.muted=true;

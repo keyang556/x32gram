@@ -139,6 +139,17 @@ test('Voice call: camera can go on and off later; Answer with camera opens it; a
   b.media().unplug();assert.equal(b.last().camera,false);assert.equal(b.last().cameraError,true);assert.equal(b.last().phase,'active');
  }finally{await a.controller.destroy();await b.controller.destroy();}
 });
+test('Camera off and quickly on again: the late end of the first is not taken for an unplugged camera',async()=>{
+ const waiting=[];let hold=false;const camera=()=>hold?new Promise(resolve=>waiting.push(resolve)):undefined;
+ const server=fakeServer(),a=createSide(server,1,{camera}),b=createSide(server,2);
+ try{
+  await connect(a,b,true,false);await until(()=>a.last().cameraLive);
+  hold=true;const off=a.controller.setCamera(false),on=a.controller.setCamera(true);
+  waiting[0]();await off;assert.equal(a.last().cameraLive,false);assert.equal(a.last().camera,true);assert.equal(a.last().cameraError,false);
+  waiting[1]();await on;assert.equal(a.last().cameraLive,true);assert.equal(a.last().camera,true);assert.equal(a.last().cameraError,false);
+  a.media().unplug();assert.equal(a.last().camera,false);assert.equal(a.last().cameraError,true);
+ }finally{await a.controller.destroy();await b.controller.destroy();}
+});
 test('Denied camera leaves the voice call running; a late denial does not undo a newer choice',async()=>{
  const denials=[],camera=source=>source==='camera'?new Promise((resolve,reject)=>denials.push({resolve,reject:()=>reject(Error('denied'))})):undefined;
  const server=fakeServer(),a=createSide(server,1,{camera}),b=createSide(server,2);
