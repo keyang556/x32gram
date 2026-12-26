@@ -1,4 +1,4 @@
-// Voice-only single-call lifecycle using official Telegram TL API and Web A 13.0.0 media.
+// Single-call lifecycle, voice with optional camera, using official Telegram TL API and Web A 13.0.0 media.
 import {Api,helpers} from 'teleproto';
 import {Raw} from 'teleproto/events';
 import {Buffer} from 'buffer';
@@ -50,7 +50,7 @@ function signalingOptions(call){
  return {shouldUseSctp:parsed.network_signaling_nosctp!==true,sctpTimeouts:{initMs:timeout(parsed.network_sctp_t1_init_ms),cookieMs:timeout(parsed.network_sctp_t1_cookie_ms),maxBackoffMs:timeout(parsed.network_sctp_max_backoff_ms)}};
 }
 function validateIdentity(s,c,selfId){
- if(!c||!isLong(c.id)||!isLong(c.accessHash)||c.video===true)return false;
+ if(!c||!isLong(c.id)||!isLong(c.accessHash))return false;
  if(!same(c.adminId,s.outgoing?selfId:s.peerId)||!same(c.participantId,s.outgoing?s.peerId:selfId))return false;
  if(s.callId!==undefined&&(!same(c.id,s.callId)||!same(c.accessHash,s.accessHash)))return false;
  return true;
@@ -70,10 +70,10 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  function snapshot(s,phase,patch={}){
   if(!matches(s))return;
   s.phase=phase;
-  emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,error:undefined,endReason:undefined,...patch});
+  emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,videoCall:s.videoCall,camera:s.camera,cameraLive:s.cameraLive,cameraError:s.cameraError,ownVideo:s.ownVideo,remoteCamera:s.remoteCamera,remoteVideo:s.remoteVideo,error:undefined,endReason:undefined,...patch});
  }
- function newSession(peerId,peerName,outgoing){
-  const s={peerId:String(peerId),peerName:String(peerName||peerId),outgoing,phase:'idle',muted:false,closed:false,pendingUpdates:[],pendingSignals:[],signalBytes:0,queuedPackets:0,updateChain:Promise.resolve(),signalChain:Promise.resolve(),packetChain:Promise.resolve()};
+ function newSession(peerId,peerName,outgoing,videoCall){
+  const s={peerId:String(peerId),peerName:String(peerName||peerId),outgoing,videoCall,camera:false,cameraLive:false,cameraError:false,cameraRequest:0,remoteCamera:false,phase:'idle',muted:false,closed:false,pendingUpdates:[],pendingSignals:[],signalBytes:0,queuedPackets:0,updateChain:Promise.resolve(),signalChain:Promise.resolve(),packetChain:Promise.resolve()};
   current=s;return s;
  }
  function timeout(s,ms){s.cancelTimer?.();s.cancelTimer=setTimer(()=>{if(matches(s))void finish(s,'error','CALL_TIMEOUT','disconnect');},ms);}
@@ -85,7 +85,7 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  async function discard(s,why){
   if(s.callId===undefined)return;
   const duration=s.connectedAt?Math.min(0x7fffffff,Math.max(0,Math.floor((now()-s.connectedAt)/1000))):0;
-  const req=new Api.phone.DiscardCall({peer:callPeer(s),duration,reason:reason(why),connectionId:helpers.returnBigInt(0)});
+  const req=new Api.phone.DiscardCall({video:s.videoCall,peer:callPeer(s),duration,reason:reason(why),connectionId:helpers.returnBigInt(0)});
   // Fail closed without keeping the microphone alive waiting for a remote acknowledgment.
   let cancel;try{await Promise.race([client.invoke(req).catch(()=>{}),new Promise(resolve=>{cancel=setTimer(resolve,3000)})]);}finally{cancel?.();}
  }
@@ -93,13 +93,13 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
   if(s.closed)return;
   s.closed=true;rememberClosed(s.callId);s.cancelTimer?.();s.handshake?.destroy();s.handshake=undefined;
   s.signaling?.destroy();s.signaling=undefined;s.media?.destroy();s.media=undefined;
-  stopStream(s.mic);s.mic=undefined;stopStream(s.remoteStream);s.remoteStream=undefined;
+  stopStream(s.mic);s.mic=undefined;stopStream(s.remoteStream);s.remoteStream=undefined;s.ownVideo=undefined;s.remoteVideo=undefined;
   s.pendingUpdates=[];s.pendingSignals=[];s.signalBytes=0;s.emojiIndices=undefined;s.commitment?.fill(0);s.commitment=undefined;
  }
  async function finish(s,phase='ended',error,why,endReason){
   if(s.closed)return;
   localClose(s);
-  if(current===s){current=null;emit({phase,peerId:s.peerId,peerName:s.peerName,muted:false,emojiIndices:undefined,remoteStream:undefined,error,endReason});}
+  if(current===s){current=null;emit({phase,peerId:s.peerId,peerName:s.peerName,muted:false,emojiIndices:undefined,remoteStream:undefined,camera:false,cameraLive:false,cameraError:false,ownVideo:undefined,remoteCamera:false,remoteVideo:undefined,error,endReason});}
   if(why)await discard(s,why);
  }
  function fail(s,error='CALL_FAILED'){if(matches(s))void finish(s,'error',error,'disconnect');}
@@ -119,6 +119,18 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
   s.mic=mic;s.track=tracks[0];s.track.enabled=!s.muted;
   s.track.addEventListener('ended',()=>fail(s,'MICROPHONE_UNAVAILABLE'),{once:true});
   return true;
+ }
+ // The camera opens only once the call is connected. The newest request wins,
+ // and a camera that cannot be used never ends the call.
+ async function applyCamera(s){
+  if(!matches(s)||!s.connectedAt||!s.media)return;
+  const request=++s.cameraRequest,media=s.media;
+  try{await media.setVideoSource(s.camera?'camera':'none');}
+  catch{
+   if(!matches(s)||request!==s.cameraRequest)return;
+   s.camera=false;s.cameraError=true;snapshot(s,s.phase);
+   await media.setVideoSource('none').catch(()=>{});
+  }
  }
  function enqueuePacket(s,packet){
   if(!matches(s)||!s.signaling||!(packet instanceof Uint8Array)||packet.length>MAX_INBOUND_PACKET_BYTES)return;
@@ -157,13 +169,20 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
     onStateChange:mediaState=>{
      if(!matches(s))return;
      if(mediaState.connection==='failed'){fail(s);return;}
-     s.remoteStream=s.media?.getStreams().remoteAudio;
+     const streams=s.media?.getStreams(),remote=mediaState.remote,cameraLive=mediaState.local?.videoSource==='camera';
+     s.remoteStream=streams?.remoteAudio;
+     s.remoteCamera=remote?.videoState==='active'||remote?.screencastState==='active';
+     s.remoteVideo=s.remoteCamera?streams?.remoteVideo:undefined;
+     // Unplugged or its permission withdrawn, not switched off here.
+     if(s.cameraLive&&!cameraLive&&s.camera){s.camera=false;s.cameraError=true;}
+     s.cameraLive=cameraLive;s.ownVideo=cameraLive?streams?.ownVideo:undefined;
      // The locally requested state is authoritative; report upstream muted state only once mic is absent.
      if(s.track?.readyState==='ended')s.muted=true;
      if(mediaState.connection==='connected'&&s.remoteStream?.getAudioTracks?.().some(track=>track.readyState==='live')){
-      if(!s.connectedAt)s.connectedAt=now();
+      const first=!s.connectedAt;if(first)s.connectedAt=now();
       s.cancelTimer?.();s.cancelTimer=undefined;
       snapshot(s,'active');
+      if(first&&s.camera)void applyCamera(s);
      }else{
       if(s.phase==='active')timeout(s,CONNECT_TIMEOUT);
       snapshot(s,'connecting');
@@ -236,10 +255,10 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
    if(c instanceof Api.PhoneCallDiscarded&&s.callId===undefined&&s.outgoing&&s.pendingUpdates.length<8){s.pendingUpdates.push(c);return;}
    void queueUpdate(s,c);return;
   }
-  if(!(c instanceof Api.PhoneCallRequested)||closedIds.has(asId(c.id))||c.video===true||!same(c.participantId,selfId)||same(c.adminId,selfId)||!isLong(c.adminId)||!isCompatible(c.protocol)||!(c.gAHash instanceof Uint8Array)||c.gAHash.length!==32)return;
+  if(!(c instanceof Api.PhoneCallRequested)||closedIds.has(asId(c.id))||!same(c.participantId,selfId)||same(c.adminId,selfId)||!isLong(c.adminId)||!isCompatible(c.protocol)||!(c.gAHash instanceof Uint8Array)||c.gAHash.length!==32)return;
   const age=now()/1000-Number(c.date);
   if(!Number.isFinite(age)||age>120||age< -30)return;
-  const incoming=newSession(asId(c.adminId),getIncomingName(asId(c.adminId))||asId(c.adminId),false);
+  const incoming=newSession(asId(c.adminId),getIncomingName(asId(c.adminId))||asId(c.adminId),false,c.video===true);
   try{bind(incoming,c);incoming.commitment=Uint8Array.from(c.gAHash);}
   catch{localClose(incoming);current=null;return;}
   snapshot(incoming,'incoming');timeout(incoming,CALL_TIMEOUT);
@@ -257,16 +276,16 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
    else emit({phase:current?state.phase:'idle',peerId:current?state.peerId:undefined,peerName:current?state.peerName:undefined,error:undefined});
   },
   canDial(id){return enabled&&available&&!disposed&&!current&&!!validDialog(id);},
-  async dial(id){
+  async dial(id,video=false){
    if(!controller.canDial(id))return;
-   const d=validDialog(id),s=newSession(d.userId,d.name,true);
+   const d=validDialog(id),s=newSession(d.userId,d.name,true,video===true);s.camera=s.videoCall;
    snapshot(s,'dialing');timeout(s,CALL_TIMEOUT);
    try{
     if(!await acquire(s))return;
     const cfg=await fetchCallDhConfig(client);if(!matches(s))return;
     const h=await createCallerHandshake(cfg);if(!matches(s)){h.destroy();return;}s.handshake=h;
     const randomId=new DataView(crypto.getRandomValues(new Uint8Array(4)).buffer).getInt32(0,true);
-    const result=await client.invoke(new Api.phone.RequestCall({userId:d.inputUser,randomId,gAHash:Buffer.from(h.commitment()),protocol:protocol()}));
+    const result=await client.invoke(new Api.phone.RequestCall({video:s.videoCall,userId:d.inputUser,randomId,gAHash:Buffer.from(h.commitment()),protocol:protocol()}));
     const c=result?.phoneCall;
     if(!(c instanceof Api.PhoneCallWaiting)||!validateIdentity(s,c,selfId))throw Error('CALL_PROTOCOL_INVALID');
     bind(s,c);
@@ -278,8 +297,9 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
     for(const update of pending)if(same(update.id,s.callId))void queueUpdate(s,update);
    }catch(e){fail(s,safeError(e));}
   },
-  async accept(){
+  async accept(camera=false){
    const s=current;if(!enabled||!s||s.phase!=='incoming'||s.outgoing)return;
+   s.camera=camera===true;
    snapshot(s,'connecting');timeout(s,CONNECT_TIMEOUT);
    try{
     if(!await acquire(s))return;
@@ -300,6 +320,11 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
    s.muted=!!value;if(s.track)s.track.enabled=!s.muted;
    snapshot(s,s.phase);
    try{await s.media?.setMuted(s.muted);}catch{fail(s);}
+  },
+  async setCamera(value){
+   const s=current;if(!s||s.phase==='incoming'||s.closed)return;
+   s.camera=!!value;s.cameraError=false;snapshot(s,s.phase);
+   await applyCamera(s);
   },
   async destroy(){
    if(disposed)return;

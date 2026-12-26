@@ -18,7 +18,7 @@ function fakeServer({badFingerprint=false}={}){
     requests.push({id,name:req.className,req});
     if(req instanceof Api.messages.GetDhConfig)return new Api.messages.DhConfig({p:prime,g:3,version:1,random:Buffer.alloc(256)});
     if(req instanceof Api.phone.RequestCall){assert.equal(id,1);assert.equal(req.gAHash.length,32);assert.deepEqual(req.protocol.libraryVersions,['13.0.0']);
-     update(2,new Api.PhoneCallRequested({...call,gAHash:req.gAHash}));return result(new Api.PhoneCallWaiting(call));}
+     update(2,new Api.PhoneCallRequested({...call,video:req.video,gAHash:req.gAHash}));return result(new Api.PhoneCallWaiting(call));}
     if(req instanceof Api.phone.ReceivedCall){update(1,new Api.PhoneCallWaiting({...call,receiveDate:date()}));return true;}
     if(req instanceof Api.phone.AcceptCall){gB=req.gB;const accepted=new Api.PhoneCallAccepted({...call,gB});update(1,accepted);return result(accepted);}
     if(req instanceof Api.phone.ConfirmCall){const final={...call,p2pAllowed:true,connections:[],startDate:date(),keyFingerprint:req.keyFingerprint};
@@ -35,19 +35,21 @@ function track(){
  const t=new EventTarget();t.enabled=true;t.readyState='live';t.kind='audio';t.stop=()=>{t.readyState='ended';};return t;
 }
 const stream=t=>({getTracks:()=>[t],getAudioTracks:()=>[t]});
-function createSide(server,id,options={}){
- const tracks=[],received=[],states=[];let mediaStarted=0;
+function createSide(server,id,{camera,...options}={}){
+ const tracks=[],received=[],states=[],videoRequests=[];let mediaStarted=0,media;
  const controller=createCallController({client:server.client(id),selfId:String(id),available:true,
  getDialog:dialogId=>dialogId==='other'?{inputUser:new Api.InputUser({userId:L(id===1?2:1),accessHash:L(5)}),userId:String(id===1?2:1),name:'Test peer',allowed:true}:undefined,
  getIncomingName:()=> 'Test peer',
  getMicrophone:async()=>{const t=track();tracks.push(t);return stream(t);},
  mediaFactory:args=>{
   let remoteAudio,state={connection:'connecting',local:{isMuted:false}},closed=false;
-  return {async start(){mediaStarted++;args.onMessage({'@type':'Test','from':id})},receiveMessage(m){if(closed)return;received.push(m);remoteAudio=stream(track());state={...state,connection:'connected'};args.onStateChange(state)},
-  getStreams(){return {remoteAudio}},setMuted(v){state={...state,local:{isMuted:v}};args.onStateChange(state)},destroy(){closed=true;remoteAudio?.getTracks().forEach(t=>t.stop())}};
+  return media={async start(){mediaStarted++;args.onMessage({'@type':'Test','from':id})},receiveMessage(m){if(closed)return;received.push(m);remoteAudio=stream(track());state={...state,connection:'connected'};args.onStateChange(state)},
+  getStreams(){return {remoteAudio,remoteVideo:'their video',ownVideo:'own video'}},setMuted(v){state={...state,local:{...state.local,isMuted:v}};args.onStateChange(state)},
+  async setVideoSource(source){videoRequests.push(source);await camera?.(source);if(closed)return;state={...state,local:{...state.local,videoSource:source}};args.onStateChange(state)},
+  remote(remote){state={...state,remote};args.onStateChange(state)},unplug(){state={...state,local:{...state.local,videoSource:'none'}};args.onStateChange(state)},destroy(){closed=true;remoteAudio?.getTracks().forEach(t=>t.stop())}};
  },...options});
  controller.subscribe(s=>states.push(s));
- return {controller,tracks,received,states,last:()=>states.at(-1),started:()=>mediaStarted};
+ return {controller,tracks,received,states,videoRequests,media:()=>media,last:()=>states.at(-1),started:()=>mediaStarted};
 }
 async function until(fn,timeout=5000){const stop=Date.now()+timeout;while(!fn()){if(Date.now()>stop)throw Error('Timed out');await new Promise(r=>setTimeout(r,10));}}
 test('Voice lifecycle connects two fake Telegram peers with real DH/SCTP signaling; microphone consent, mute and hangup',async()=>{
@@ -65,12 +67,11 @@ test('Voice lifecycle connects two fake Telegram peers with real DH/SCTP signali
   assert.equal(server.requests.filter(q=>q.name==='phone.RequestCall').length,1);assert.equal(server.requests.filter(q=>q.name==='phone.ConfirmCall').length,1);
  }finally{await a.controller.destroy();await b.controller.destroy();}
 });
-test('Default disabled ignores incoming and unsupported peer/video; wrong verified fingerprint never opens callee media',async()=>{
+test('Default disabled ignores incoming and unsupported peer; wrong verified fingerprint never opens callee media',async()=>{
  const server=fakeServer({badFingerprint:true}),a=createSide(server,1),b=createSide(server,2);
  try{
   server.update(2,new Api.PhoneCallRequested({...base(),gAHash:Buffer.alloc(32)}));await new Promise(r=>setTimeout(r,15));assert.equal(b.last().phase,'idle');assert.equal(server.requests.length,0);
   a.controller.setEnabled(true);b.controller.setEnabled(true);assert.equal(a.controller.canDial('bot'),false);
-  server.update(2,new Api.PhoneCallRequested({...base(),video:true,gAHash:Buffer.alloc(32)}));await new Promise(r=>setTimeout(r,15));assert.equal(b.last().phase,'idle');
   await a.controller.dial('other');await until(()=>b.last().phase==='incoming');await b.controller.accept();await until(()=>b.last().phase==='error');
   assert.equal(b.started(),0);assert.equal(b.last().emojiIndices,undefined);assert.equal(b.tracks[0].readyState,'ended');
  }finally{await a.controller.destroy();await b.controller.destroy();}
@@ -106,5 +107,47 @@ test('Mute intent before the permission prompt resolves survives engine negotiat
   await a.controller.setMuted(true);release();await dial;await until(()=>b.last().phase==='incoming');assert.equal(captured.enabled,false);
   await b.controller.accept();await until(()=>a.last().phase==='active'&&b.last().phase==='active');
   assert.equal(enabledAtMediaStart,false);assert.equal(a.last().muted,true);assert.equal(captured.enabled,false);
+ }finally{await a.controller.destroy();await b.controller.destroy();}
+});
+async function connect(a,b,video,answerWithCamera){
+ a.controller.setEnabled(true);b.controller.setEnabled(true);
+ await a.controller.dial('other',video);await until(()=>b.last().phase==='incoming');
+ await b.controller.accept(answerWithCamera);await until(()=>a.last().phase==='active'&&b.last().phase==='active');
+}
+test('Video call: flagged for Telegram, caller camera opens only once connected, plain Answer keeps the camera off',async()=>{
+ const server=fakeServer(),a=createSide(server,1),b=createSide(server,2);
+ try{
+  await connect(a,b,true,false);await until(()=>a.last().cameraLive);
+  assert.equal(server.requests.find(q=>q.name==='phone.RequestCall').req.video,true);
+  assert.equal(b.states.find(s=>s.phase==='incoming').videoCall,true);
+  const opened=a.states.findIndex(s=>s.cameraLive);assert.ok(a.states.slice(0,opened).some(s=>s.phase==='active'));
+  assert.ok(a.states.slice(0,opened).every(s=>!s.ownVideo));
+  assert.deepEqual(a.videoRequests,['camera']);assert.deepEqual(b.videoRequests,[]);assert.equal(b.last().camera,false);
+  b.media().remote({videoState:'active',screencastState:'inactive'});assert.equal(b.last().remoteCamera,true);assert.equal(b.last().remoteVideo,'their video');
+  b.media().remote({videoState:'inactive',screencastState:'inactive'});assert.equal(b.last().remoteVideo,undefined);
+  await a.controller.hangup();assert.equal(server.requests.find(q=>q.name==='phone.DiscardCall').req.video,true);
+  assert.equal(a.last().ownVideo,undefined);assert.equal(a.last().cameraLive,false);
+ }finally{await a.controller.destroy();await b.controller.destroy();}
+});
+test('Voice call: camera can go on and off later; Answer with camera opens it; an unplugged camera is reported',async()=>{
+ const server=fakeServer(),a=createSide(server,1),b=createSide(server,2);
+ try{
+  await connect(a,b,false,true);await until(()=>b.last().cameraLive);
+  assert.ok(!server.requests.find(q=>q.name==='phone.RequestCall').req.video);assert.deepEqual(a.videoRequests,[]);
+  await a.controller.setCamera(true);assert.equal(a.last().ownVideo,'own video');
+  await a.controller.setCamera(false);assert.equal(a.last().cameraLive,false);assert.equal(a.last().cameraError,false);assert.deepEqual(a.videoRequests,['camera','none']);
+  b.media().unplug();assert.equal(b.last().camera,false);assert.equal(b.last().cameraError,true);assert.equal(b.last().phase,'active');
+ }finally{await a.controller.destroy();await b.controller.destroy();}
+});
+test('Denied camera leaves the voice call running; a late denial does not undo a newer choice',async()=>{
+ const denials=[],camera=source=>source==='camera'?new Promise((resolve,reject)=>denials.push({resolve,reject:()=>reject(Error('denied'))})):undefined;
+ const server=fakeServer(),a=createSide(server,1,{camera}),b=createSide(server,2);
+ try{
+  await connect(a,b,false,false);
+  const denied=a.controller.setCamera(true);denials[0].reject();await denied;
+  assert.equal(a.last().phase,'active');assert.equal(a.last().camera,false);assert.equal(a.last().cameraError,true);
+  const first=a.controller.setCamera(true);await a.controller.setCamera(false);const second=a.controller.setCamera(true);
+  denials[1].reject();await first;assert.equal(a.last().camera,true);assert.equal(a.last().cameraError,false);
+  denials[2].resolve();await second;assert.equal(a.last().cameraLive,true);
  }finally{await a.controller.destroy();await b.controller.destroy();}
 });

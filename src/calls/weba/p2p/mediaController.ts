@@ -206,15 +206,20 @@ export class MediaController {
   }
 
   // x32gram only owns the microphone track explicitly granted by the user
-  // before dial/accept. No automatic recapture or camera/screen activation.
+  // before dial/accept. No automatic recapture.
   private async captureMicrophone() {
     const track = this.initialAudioTrack;
     this.initialAudioTrack = undefined;
     return track?.readyState === 'live' ? track : undefined;
   }
 
-  private async captureVideo(_source: Exclude<P2pVideoSource, 'none'>, _facingMode: FacingMode): Promise<MediaStreamTrack> {
-    throw new Error('VOICE_ONLY');
+  // x32gram sends the camera only, never the screen.
+  private async captureVideo(source: Exclude<P2pVideoSource, 'none'>, facingMode: FacingMode) {
+    if (source !== 'camera') throw new Error('CAMERA_ONLY');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    return stream.getVideoTracks()[0];
   }
 }
 
