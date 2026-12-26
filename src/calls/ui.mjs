@@ -4,7 +4,7 @@ import {callFingerprint} from './emoji-table.mjs';
 export const TERMINAL_CALL_PHASES = Object.freeze(['idle','ended','error']);
 export const isOngoingCall = phase=>!TERMINAL_CALL_PHASES.includes(phase||'idle');
 export function callControls(phase){
- return {incoming:phase==='incoming',hangup:['dialing','ringing','connecting','active'].includes(phase),mute:phase==='active'||phase==='connecting',dismiss:phase==='ended'||phase==='error'};
+ return {incoming:phase==='incoming',hangup:['dialing','ringing','connecting','active'].includes(phase),mute:phase==='active'||phase==='connecting',camera:['dialing','ringing','connecting','active'].includes(phase),dismiss:phase==='ended'||phase==='error'};
 }
 // Match the author's Telegram Desktop NVDA add-on call commands. Only
 // consume these chords when a matching live action is actually present.
@@ -14,31 +14,40 @@ export function callShortcut(event,phase,{modal=false}={}){
  if(key==='y'&&controls.incoming)return 'accept';
  if(key==='n')return controls.incoming?'decline':controls.hangup?'hangup':null;
  if(key==='a'&&controls.mute)return 'mute';
+ if(key==='v'&&controls.camera)return 'camera';
  return null;
 }
 const phaseKey={incoming:'語音來電：{name}',dialing:'正在撥打 {name}',ringing:'等待 {name} 接聽',connecting:'正在與 {name} 建立通話',active:'與 {name} 通話中',ended:'通話已結束',error:'通話失敗。請檢查麥克風、網路或對方的 Telegram 版本。'};
-// Clearly labelled offline demo. No call API, microphone, network or media
+// What the camera status says; empty until a call has anything to do with video.
+export function videoStatusKeys(state,used){
+ if(state.phase==='incoming')return state.videoCall?['接聽時你的鏡頭會保持關閉。要開啟鏡頭，請使用開啟鏡頭接聽。']:[];
+ if(!used||!isOngoingCall(state.phase))return [];
+ const own=state.cameraError?'無法使用你的鏡頭，通話會繼續。':state.cameraLive?'你的鏡頭已開啟。':!state.camera?'你的鏡頭已關閉。':state.phase==='active'?'正在開啟你的鏡頭。':'通話接通後會開啟你的鏡頭。';
+ return state.phase==='active'?[own,state.remoteCamera?'{name} 的鏡頭已開啟。':'{name} 的鏡頭已關閉。']:[own];
+}
+// Clearly labelled offline demo. No call API, microphone, camera, network or media
 // engine. This is never used for a logged-in Telegram account.
 export function demoCallController(getName){
- let timer,listener=new Set(),state={phase:'idle',enabled:false,available:true,peerId:null,peerName:'',muted:false,remoteStream:null};
+ let timer,listener=new Set(),state={phase:'idle',enabled:false,available:true,peerId:null,peerName:'',muted:false,videoCall:false,camera:false,cameraLive:false,remoteStream:null};
  const emit=patch=>{state={...state,endReason:undefined,...patch};for(const f of listener)f({...state});};
  const active=()=>isOngoingCall(state.phase);
- const complete=()=>{clearTimeout(timer);emit({phase:'ended',remoteStream:null,muted:false,emojiIndices:undefined})};
- const connect=()=>{emit({phase:'connecting'});timer=setTimeout(()=>emit({phase:'active',emojiIndices:[0,80,160,240]}),350)};
+ const complete=()=>{clearTimeout(timer);emit({phase:'ended',remoteStream:null,muted:false,camera:false,cameraLive:false,emojiIndices:undefined})};
+ const connect=()=>{emit({phase:'connecting'});timer=setTimeout(()=>emit({phase:'active',cameraLive:state.camera,emojiIndices:[0,80,160,240]}),350)};
  return {available:true,subscribe(fn){listener.add(fn);fn({...state});return()=>listener.delete(fn)},
   setEnabled(value){if(!value&&active())complete();emit({enabled:!!value,phase:value?state.phase:'idle'})},
   canDial(id){return state.enabled&&!active()&&String(id)==='3'},
-  dial(id){if(!this.canDial(id))return;emit({phase:'dialing',peerId:String(id),peerName:getName(id),muted:false});timer=setTimeout(()=>{emit({phase:'ringing'});timer=setTimeout(connect,500)},350)},
-  simulateIncoming(){if(state.enabled&&!active())emit({phase:'incoming',peerId:'3',peerName:getName('3'),muted:false})},
-  accept(){if(state.phase==='incoming')connect()},decline(){if(state.phase==='incoming')complete()},hangup(){if(active())complete()},
-  setMuted(muted){if(active())emit({muted:!!muted})},destroy(){clearTimeout(timer);listener.clear();}
+  dial(id,video=false){if(!this.canDial(id))return;emit({phase:'dialing',peerId:String(id),peerName:getName(id),muted:false,videoCall:video,camera:video});timer=setTimeout(()=>{emit({phase:'ringing'});timer=setTimeout(connect,500)},350)},
+  simulateIncoming(video=false){if(state.enabled&&!active())emit({phase:'incoming',peerId:'3',peerName:getName('3'),muted:false,videoCall:video,camera:false})},
+  accept(camera=false){if(state.phase==='incoming'){emit({camera});connect()}},decline(){if(state.phase==='incoming')complete()},hangup(){if(active())complete()},
+  setMuted(muted){if(active())emit({muted:!!muted})},
+  setCamera(on){if(active()&&state.phase!=='incoming')emit({camera:!!on,cameraLive:!!on&&state.phase==='active'})},destroy(){clearTimeout(timer);listener.clear();}
  };
 }
 
 export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,shouldRing=()=>true,notifyIncoming,onError,readPreference,writePreference}){
- const enabled=$('callEnabled'),settingStatus=$('callSettingStatus'),dial=$('voiceCall'),panel=$('callPanel'),status=$('callStatus'),focus=$('focusCall'),demoIncoming=$('demoIncomingCall'),audio=$('callAudio'),fingerprint=$('callFingerprint'),emojiList=$('callEmojis');
- const accept=$('callAccept'),decline=$('callDecline'),hangup=$('callHangup'),mute=$('callMute'),play=$('callPlayAudio'),dismiss=$('callDismiss');
- let ctrl=null,unsubscribe=null,isDemo=false,state={phase:'idle',enabled:false,available:false},dismissed=false,audioBlocked=false,callSoundBlocked=false,epoch=0,pending=false,actionPending=false;
+ const enabled=$('callEnabled'),settingStatus=$('callSettingStatus'),dial=$('voiceCall'),videoDial=$('videoCall'),panel=$('callPanel'),status=$('callStatus'),focus=$('focusCall'),demoIncoming=$('demoIncomingCall'),audio=$('callAudio'),fingerprint=$('callFingerprint'),emojiList=$('callEmojis');
+ const accept=$('callAccept'),decline=$('callDecline'),hangup=$('callHangup'),mute=$('callMute'),acceptVideo=$('callAcceptVideo'),camera=$('callCamera'),videoStatus=$('callVideoStatus'),remoteVideo=$('callRemoteVideo'),ownVideo=$('callOwnVideo'),demoVideo=$('demoIncomingVideoCall'),play=$('callPlayAudio'),dismiss=$('callDismiss');
+ let ctrl=null,unsubscribe=null,isDemo=false,state={phase:'idle',enabled:false,available:false},dismissed=false,audioBlocked=false,callSoundBlocked=false,videoUsed=false,epoch=0,pending=false,actionPending=false;
  const setText=(el,value)=>{if(el.textContent!==value)el.textContent=value;};
  const show=(el,yes)=>{el.hidden=!yes;};
  const getName=()=>isDemo?t(state.peerName||'測試好友'):state.peerName||getChat()?.name||t('聊天');
@@ -46,21 +55,32 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
  const available=()=>!!(ctrl?.available&&state.available!==false);
  function stopRing(){sounds.stopCall();callSoundBlocked=false;}
  function stopAudio(){try{audio.pause();audio.srcObject=null}catch{}audioBlocked=false;}
+ // Muted on purpose: the sound of the call comes from callAudio alone.
+ function showVideo(el,stream,label){
+  el.setAttribute('aria-label',label);
+  if(el.srcObject!==(stream||null)){el.srcObject=stream||null;if(stream)void el.play().catch(()=>{});}
+  show(el,!!stream);
+ }
  function render(){
   const ongoing=isOngoingCall(phase()),controls=callControls(phase()),chat=getChat(),pname=getName();
   if(!pending)enabled.checked=!!state.enabled;enabled.disabled=!available()||pending||ongoing;
-  setText(settingStatus,!ctrl?t('登入後可啟用通話。'):!available()?t('此瀏覽器不支援語音通話。'):state.enabled?t('語音通話已啟用'):t('語音通話已停用'));
+  setText(settingStatus,!ctrl?t('登入後可啟用通話。'):!available()?t('此瀏覽器不支援通話。'):state.enabled?t('通話已啟用'):t('通話已停用'));
   let canDial=false;try{canDial=!!(chat&&ctrl&&state.enabled&&!ongoing&&ctrl.canDial(chat.id))}catch{}
   show(dial,canDial);dial.disabled=pending||actionPending;
   dial.setAttribute('aria-label',t('語音通話：{name}',{name:chat?dialogName(chat):t('聊天')}));
-  show(demoIncoming,isDemo&&state.enabled&&!ongoing);demoIncoming.disabled=pending||actionPending;
+  show(videoDial,canDial);videoDial.disabled=pending||actionPending;
+  videoDial.setAttribute('aria-label',t('視訊通話：{name}',{name:chat?dialogName(chat):t('聊天')}));
+  for(const button of [demoIncoming,demoVideo]){show(button,isDemo&&state.enabled&&!ongoing);button.disabled=pending||actionPending;}
   const showPanel=phase()!=='idle'&&(!dismissed||ongoing);
   const wasFocused=panel.contains(document.activeElement);
   show(panel,showPanel);show(focus,showPanel);if($('settingsOpenCall'))show($('settingsOpenCall'),showPanel);
   show($('callDemoLabel'),isDemo&&showPanel);
-  if(showPanel)setText(status,t(state.endReason==='busy'&&phase()==='ended'?'對方忙線中':phaseKey[phase()]||'語音通話',{name:pname}));
+  if(showPanel)setText(status,t(state.endReason==='busy'&&phase()==='ended'?'對方忙線中':phase()==='incoming'&&state.videoCall?'視訊來電：{name}':phaseKey[phase()]||'語音通話',{name:pname}));
   else setText(status,'');
-  show(accept,controls.incoming);show(decline,controls.incoming);show(hangup,controls.hangup);show(mute,controls.mute);show(dismiss,controls.dismiss);show(play,audioBlocked&&!!state.remoteStream);show($('callRetrySound'),callSoundBlocked&&showPanel);setText($('callSoundStatus'),callSoundBlocked&&showPanel?t('瀏覽器阻擋通話提示音。可按播放通話提示音。'):'');
+  show(accept,controls.incoming);show(acceptVideo,controls.incoming&&!!state.videoCall);show(camera,controls.camera);show(decline,controls.incoming);show(hangup,controls.hangup);show(mute,controls.mute);show(dismiss,controls.dismiss);show(play,audioBlocked&&!!state.remoteStream);show($('callRetrySound'),callSoundBlocked&&showPanel);setText($('callSoundStatus'),callSoundBlocked&&showPanel?t('瀏覽器阻擋通話提示音。可按播放通話提示音。'):'');
+  setText(videoStatus,showPanel?videoStatusKeys(state,videoUsed).map(key=>t(key,{name:pname})).join(' '):'');
+  showVideo(remoteVideo,ongoing?state.remoteVideo:null,t('{name} 的視訊畫面',{name:pname}));showVideo(ownVideo,ongoing?state.ownVideo:null,t('你的鏡頭預覽'));
+  acceptVideo.disabled=actionPending;camera.setAttribute('aria-pressed',String(!!state.camera));
   accept.disabled=actionPending;decline.disabled=actionPending;hangup.disabled=false;mute.disabled=actionPending;
   mute.setAttribute('aria-pressed',String(!!state.muted));setText(mute,t('麥克風靜音'));
   const symbols=callFingerprint(state.emojiIndices,getLocale());
@@ -90,13 +110,15 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
   render();
  }
  function receive(next){
-  const prior=phase(),stream=state.remoteStream,wasDialFocused=document.activeElement===dial;
+  const prior=phase(),stream=state.remoteStream,wasDialFocused=[dial,videoDial].includes(document.activeElement);
   state={...state,...next};
+  if(!isOngoingCall(phase())||!isOngoingCall(prior))videoUsed=false;
+  videoUsed||=!!(state.videoCall||state.camera||state.remoteCamera||state.cameraError);
   const current=phase();if(current!==prior)onPhase?.(current);if(current!=='idle'&&current!==prior)dismissed=false;
   const cue=callCueForTransition(prior,current,state.endReason);
   if(cue===null)stopRing();else if(cue!==undefined)sounds.setCallCue(cue,{allowed:shouldRing,onBlocked:value=>{callSoundBlocked=value;render()}});
   if(prior!=='incoming'&&current==='incoming'){
-   if(!isDemo)notifyIncoming?.(()=>phase()==='incoming'&&!!state.enabled);
+   if(!isDemo)notifyIncoming?.(()=>phase()==='incoming'&&!!state.enabled,!!state.videoCall);
   }
   if(current==='active'){if(callSoundBlocked&&prior!==current)stopRing();sounds.finishConnecting({connected:prior!==current,allowed:shouldRing,onBlocked:value=>{callSoundBlocked=value;render()}});}
   if(TERMINAL_CALL_PHASES.includes(current))stopAudio();
@@ -132,8 +154,13 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
   try{await c[method](...args)}catch{if(token===epoch)onError?.()}
   finally{if(token===epoch){actionPending=false;render()}}
  }
+ // Not act(): the browser's camera question may stay open, and Mute must work meanwhile.
+ function toggleCamera(){Promise.resolve(ctrl?.setCamera(!state.camera)).catch(()=>onError?.());}
  enabled.addEventListener('change',toggle);
  dial.addEventListener('click',()=>{const chat=getChat();if(chat)void act('dial',chat.id)});
+ videoDial.addEventListener('click',()=>{const chat=getChat();if(chat)void act('dial',chat.id,true)});
+ acceptVideo.addEventListener('click',()=>void act('accept',true));camera.addEventListener('click',toggleCamera);
+ demoVideo.addEventListener('click',()=>void act('simulateIncoming',true));
  accept.addEventListener('click',()=>void act('accept'));decline.addEventListener('click',()=>void act('decline'));
  hangup.addEventListener('click',()=>void act('hangup'));mute.addEventListener('click',()=>void act('setMuted',!state.muted));
  play.addEventListener('click',()=>void playAudio());$('callRetrySound').addEventListener('click',()=>void sounds.retryCall());demoIncoming.addEventListener('click',()=>void act('simulateIncoming'));
@@ -145,7 +172,7 @@ export function createCallUI({$,t,getLocale,getChat,dialogName,sounds,onPhase,sh
   const command=callShortcut(event,phase(),{modal:!!document.querySelector('dialog[open]')});
   if(!command)return;
   event.preventDefault();
-  if(command==='mute')void act('setMuted',!state.muted);else void act(command);
+  if(command==='mute')void act('setMuted',!state.muted);else if(command==='camera')toggleCamera();else void act(command);
  });
  render();
  return {bind,detach,render,getPhase:phase};

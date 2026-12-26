@@ -283,10 +283,9 @@ function buildRemoteChannel(mid: string, { content, isOffered }: RemoteChannel):
     direction: isOffered ? 'sendonly' : 'inactive',
     codecs: buildCodecs(content),
     extensions: filterExtensions(content.rtpExtensions),
-    ssrcs: isOffered ? unique(ssrcs) : [],
-    ssrcGroups: isOffered ? groups.map(({ semantics, ssrcs: groupSsrcs }) => ({
-      semantics, ssrcs: groupSsrcs.map(Number),
-    })) : [],
+    // Kept while the channel is paused: without them Chromium never draws the track again when it resumes
+    ssrcs: unique(ssrcs),
+    ssrcGroups: groups.map(({ semantics, ssrcs: groupSsrcs }) => ({ semantics, ssrcs: groupSsrcs.map(Number) })),
   };
 }
 

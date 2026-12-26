@@ -335,7 +335,7 @@ function renderSettingsFolders(){
 }
 $('settingsSyncFolders').addEventListener('click',async()=>{if(!adapter)return;try{await refreshFolders();await refreshChats();renderSettingsFolders();say('設定已儲存')}catch(e){fail(e)}});
 $('settingsOpenCall').addEventListener('click',()=>{settingsUi.close({returnFocus:false});$('callStatus').focus()});
-$('demoIncomingCall').addEventListener('click',()=>{settingsUi.close({returnFocus:false});queueMicrotask(()=>{if(!$('callPanel').hidden)$('callStatus').focus()})},{capture:true});
+for(const id of ['demoIncomingCall','demoIncomingVideoCall'])$(id).addEventListener('click',()=>{settingsUi.close({returnFocus:false});queueMicrotask(()=>{if(!$('callPanel').hidden)$('callStatus').focus()})},{capture:true});
 
 // Only change the native label when its semantic name actually changes.
 // Keep a reply's author snapshot if a historical search replaces the window;
@@ -398,8 +398,8 @@ $('removeAttachment').addEventListener('click',()=>{if(busy)return;clearAttachme
 const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
  onPhase:phase=>{setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
  shouldRing:()=>!['recording','requesting'].includes(voiceRecorder.getPhase()),
- notifyIncoming:stillIncoming=>{
-  if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t('收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
+ notifyIncoming:(stillIncoming,video)=>{
+  if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t(video?'收到 Telegram 視訊來電。':'收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
  },onError:()=>say('通話失敗。請檢查麥克風、網路或對方的 Telegram 版本。')
 });
 
