@@ -1,4 +1,5 @@
 import {snapshotEntities,getEditEntities,setEditEntities,deriveEditedEntities} from './composer-entities.mjs';
+import {normalizePollDraft,pollSelection} from './polls.mjs';
 import {DISCOVERY_LIMIT,discoveryQuery,DISCOVERY_KINDS,validGlobalCursor} from './discovery.mjs';
 import {normalizeMessageSpoilers,revealMessageText} from './message-spoilers.mjs';
 import {messageLinks} from './message-links.mjs';
@@ -37,6 +38,22 @@ export function demoAdapter() {
  histories['5'][0].rich=richExample;histories['5'][0].text=richMessageText(richExample);
  for(const dialog of dialogs){dialog.channelBacked=dialog.type==='channel';dialog.canPinMessages=true;const last=histories[dialog.id]?.at(-1);if(last)dialog.latest={id:last.id,out:!!last.out};}
  histories['1'][4].pinned=true;histories['1'][34].pinned=true;
+ const demoPoll=(spec,id)=>({id:String(id),question:spec.question,options:spec.answers.map((text,i)=>({key:i.toString(16).padStart(2,'0'),text,count:0,chosen:false,hasMedia:false})),multiple:spec.multiple,publicVoters:false,quiz:false,closed:false,selectionKnown:true,unsupported:false,revotingDisabled:false,hiddenResults:false,total:0});
+ const demoPollDraft={question:'Demo poll: Which accessibility improvement is most important?',answers:['Keyboard navigation','Screen reader labels','Focus restoration'],multiple:true};
+ Object.assign(histories['1'][33],{text:'',poll:demoPoll(demoPollDraft,34)});
+ const pollOps={
+  canCreatePoll:id=>dialogs.some(d=>d.id===id&&d.type==='group'&&!d.forum&&d.canPost!==false),
+  getPoll:async(id,mid,pollId)=>{const m=list(id).find(x=>x.id===mid&&x.poll?.id===String(pollId));if(!m)throw Error('POLL_NOT_AVAILABLE');return structuredClone(m);},
+  votePoll:async(id,mid,pollId,keys,expected)=>{const m=list(id).find(x=>x.id===mid&&x.poll?.id===String(pollId));if(!m)throw Error('POLL_NOT_AVAILABLE');
+   if(expected?.id!==m.poll.id||expected?.question!==m.poll.question)throw Error('POLL_CONTENT_CHANGED');pollSelection(m.poll,keys);
+   for(const a of m.poll.options)if(keys.includes(a.key)){a.chosen=true;a.count=(a.count||0)+1;}m.poll.total=(m.poll.total||0)+1;return structuredClone(m);
+  },
+  createPoll:async(id,input)=>{
+   if(!pollOps.canCreatePoll(id))throw Error('POLL_CREATE_NOT_ALLOWED');const spec=normalizePollDraft(input),mid=nextId(id);
+   const m={id:mid,sender:'我',out:true,date:Math.floor(Date.now()/1000),text:'',poll:demoPoll(spec,mid)};list(id).push(m);dialogs.find(d=>d.id===id).latest={id:mid,out:true};return structuredClone(m);
+  },
+ };
+
  const list=id=>histories[id] ||= [];
  const formatted=(m,text,entities=[])=>{const safe=snapshotEntities(text,entities);return setEditEntities(Object.assign(m,normalizeMessageSpoilers(text,safe),{links:messageLinks(text,safe)}),safe);};
  const lastIds=new Map(Object.entries(histories).map(([id,rows])=>[id,Math.max(0,...rows.map(m=>m.id))]));
@@ -89,7 +106,7 @@ export function demoAdapter() {
   sharedMessages:async(id,kind,before=0)=>searchPage(list(id).filter(m=>matchKind(m,kind)&&(!before||m.id<before)).sort((a,b)=>b.id-a.id).slice(0,DISCOVERY_LIMIT),{before}),
  };
  let demoSponsoredEnabled=false;
- return {demo:true,getSponsoredSetting:async()=>({eligible:true,enabled:demoSponsoredEnabled}),setSponsoredSetting:async enabled=>({eligible:true,enabled:demoSponsoredEnabled=!!enabled}),...discovery,
+ return {demo:true,getSponsoredSetting:async()=>({eligible:true,enabled:demoSponsoredEnabled}),setSponsoredSetting:async enabled=>({eligible:true,enabled:demoSponsoredEnabled=!!enabled}),...discovery,...pollOps,
   forumTopics:async(id,{query='',cursor=null}={})=>{if(id!=='8'||cursor)throw Error('FORUM_NOT_SUPPORTED');const topics=demoTopics.filter(t=>t.title.toLowerCase().includes(query.toLowerCase())).map(t=>({...t}));return {topics,total:topics.length,complete:true,limited:false,next:null};},
   forumMessages:async(id,topicId,before=0)=>{const topic=demoTopics.find(t=>t.id===topicId);if(id!=='8'||!topic)throw Error('FORUM_TOPIC_UNAVAILABLE');return {topic:{...topic},next:0,messages:list(id).filter(m=>m.forumTopic===topicId&&(!before||m.id<before))};},
   markForumRead:async(id,topicId,mid)=>{const topic=demoTopics.find(t=>t.id===topicId);if(id!=='8'||!topic||!list(id).some(m=>m.id===mid&&m.forumTopic===topicId))throw Error('FORUM_READ_INVALID');topic.readInboxMaxId=Math.max(topic.readInboxMaxId,mid);topic.unread=list(id).filter(m=>m.forumTopic===topicId&&!m.out&&m.id>topic.readInboxMaxId).length;const dialog=dialogs.find(d=>d.id===id);dialog.unread=demoTopics.reduce((n,t)=>n+t.unread,0);return {dialog:{...dialog},topic:{...topic}};},

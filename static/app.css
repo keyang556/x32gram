@@ -75,3 +75,5 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #localLockSettings fieldset label{display:block}
 
 #localLockSettings input[type=radio]{width:auto;margin-inline-end:.5rem}
+
+#pollChoices{list-style:none;padding-inline-start:0}#pollChoices li{overflow-wrap:anywhere;padding:.25rem 0}#pollChoices input,#pollCreateMultiple{width:auto;min-width:1.25rem}#pollChoices label{min-height:44px;display:flex;align-items:center;gap:.5rem;font-weight:normal}#pollQuestion,#pollChoices{overflow-wrap:anywhere}#pollCreateAnswers{min-width:0}#pollCreateAnswers input{margin-bottom:.3rem}#pollCreateDialog button,#pollDialog button{margin:.25rem .15rem .25rem 0}#pollDialog fieldset{min-width:0}

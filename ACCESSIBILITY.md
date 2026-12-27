@@ -211,3 +211,20 @@ Unit tests use strict synthetic responses and pinned Teleproto 1.237.0 request s
 ### Alpha 26 composer review (development)
 
 Reviewed the Community-Access/accessibility-agents guidance at `a538edc9edfb98cdd8bae96d6b79542874b478f7` (keyboard, ARIA, forms). Native textarea and IME behavior are unchanged. Escape first cancels the current reply or edit while keeping focus in the editor and restoring the independently parked ordinary draft; Escape without a reply/edit returns to the message list. Editing does not publish the previous draft, and inaccessible edit targets are never converted into new messages. A native disclosure and labelled select expose simple selection-based formatting without a second editable field; explicit actions restore the selection and focus and announce results. Clearing ordinary style never removes spoilers or explicit link targets. Original entity ranges are preserved or remapped on safe text changes; unknown formatting or changed remote baseline fails closed instead of stripping it. Tests exercise draft independence, UTF-16 ranges, spoiler retention and actual pinned TL serialization. Browser/axe and real assistive technology verification still pending.
+
+## Alpha 26 poll review (2026-12-27)
+
+Basic poll viewing uses a sibling native button, retaining desktop roving
+focus and mobile independent swipe stops. Vote and creation use native
+labelled dialogs, radio/checkbox groups, an explicit submit action, a
+programmatically named question, polite status, and focus restoration.
+Read-only results distinguish missing counts, hidden results, chosen options,
+and non-anonymous voting. Creation has associated labels, required fields,
+bounds and duplicate/blank answer validation; it does not clear the ordinary
+message draft. Protocol tests use the actual Teleproto 1.237.0 TL constructors
+and mocked exact-peer, exact-message readback, plus offline synthetic polls.
+The Community-Access accessibility-lead and keyboard, modal, and forms
+guidance at a538edc9 were reviewed directly; specialist-agent results were
+not available. Chromium's executable is missing in this environment and
+the Playwright browser download was blocked, so browser/axe scans and manual
+NVDA/TalkBack interaction have not been completed for this change.

@@ -4,6 +4,7 @@ import {createTabOwnership} from './tab-ownership.mjs';
 import {createForumUI} from './forum-ui.mjs';
 import {createComposerDrafts,ordinaryDraft} from './composer-draft.mjs';
 import {snapshotEntities,getEditEntities,remapComposeEntities,applyComposeFormat,clearComposeStyles} from './composer-entities.mjs';
+import {createPollUI} from './poll-ui.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -390,7 +391,7 @@ function refreshComposerName(){
 }
 function refreshReplyPreview(){
  const target=replyTo?(history.find(m=>m.id===replyTo)||replyTarget):null;
- const value=replyTo?t('原始訊息：{text}',{text:publicMessageText(target,t)||target?.file?.name||t('訊息')}):editId?t(editKeepsSpoiler?'編輯含有劇透文字的訊息；儲存變更後會隱藏整則文字。':'編輯自己的訊息'):'';
+ const value=replyTo?t('原始訊息：{text}',{text:publicMessageText(target,t)||target?.poll?.question||target?.file?.name||t('訊息')}):editId?t(editKeepsSpoiler?'編輯含有劇透文字的訊息；儲存變更後會隱藏整則文字。':'編輯自己的訊息'):'';
  $('replyInfo').hidden=!value;if($('replyInfo').textContent!==value)$('replyInfo').textContent=value;
 }
 const attachmentErrors={ATTACHMENT_COUNT:'一次最多選取 10 個附件。',ATTACHMENT_EDIT:'此版不支援編輯時附加檔案。請移除附件。',ATTACHMENT_EMPTY:'無法傳送空白檔案。',ATTACHMENT_SIZE:'附件不可超過 Telegram 帳號的上傳上限。'};
@@ -426,6 +427,7 @@ function updateSendAvailability(){
  $('attachment').disabled=inactive||!!editId;
  $('applyComposerFormat').disabled=inactive;$('clearComposerStyles').disabled=inactive;
  $('composerFormatKind').disabled=inactive;
+ $('createPoll').hidden=!adapter?.canCreatePoll?.(current);$('createPoll').disabled=inactive||!!editId||!current||$('conversationControls').hidden;
  $('removeAttachment').disabled=inactive;$('groupAttachments').disabled=inactive;
  for(const remove of $('attachmentList').querySelectorAll('button'))remove.disabled=inactive;
 }
@@ -666,6 +668,13 @@ function renderHistory({focus=false}={}){
   renderMessageSpoiler(row,m,{primary,t,say,onFocus:()=>{chooseMsg(id);queueRead(m.id)}});
   // Media and quote controls are sibling native controls, never nested in
   // the message activation target. Text-only messages take one swipe on mobile.
+  let pollButton=row.querySelector('.message-poll');
+  if(m.poll&&adapter?.getPoll){
+   if(!pollButton){pollButton=button('查看投票',()=>{const message=history.find(x=>String(x.id)===id);pollUI.openVote(message,pollButton)});
+    pollButton.className='message-poll';pollButton.setAttribute('aria-haspopup','dialog');
+    pollButton.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.append(pollButton);}
+   pollButton.textContent=t('查看投票');
+  }else pollButton?.remove();
   let voicePlay=row.querySelector('.message-voice');
   if(canPlayVoiceMessage(m)){
    if(!voicePlay){voicePlay=button('播放語音訊息',()=>{const message=history.find(x=>String(x.id)===id);void playVoiceMessage(message,voicePlay)});voicePlay.className='message-voice';voicePlay.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.insertBefore(voicePlay,primary.nextElementSibling)}
@@ -1275,6 +1284,12 @@ function receiveDeletion(event){
  }
  if(changed)renderChats();
 }
+const pollUI=createPollUI({$,t,getAdapter:()=>adapter,getChat:currentChat,
+ isBusy:()=>busy||loadingOlder||settingsTransferBusy||chatActionBusy||voiceCaptureActive(),setBusy:value=>{busy=value;refreshVoiceControls()},
+ onChanged:m=>{if(history.some(x=>x.id===m.id)){merge([m]);renderHistory()}},
+ onCreated:m=>{updateFolderMessage(current,m);merge([m]);renderHistory();sounds.play(outgoingSoundEvent(soundSettings,false));},
+ focusFallback:focusHistory,say});
+ $('createPoll').addEventListener('click',()=>pollUI.openCreate($('createPoll')));
 const pinUI=createPinUI({$,t,getAdapter:()=>adapter,getChat:currentChat,isBusy:()=>busy||loadingOlder||settingsTransferBusy,
  setBusy:value=>{busy=value;refreshVoiceControls();},summary:msgLabel,say,focusFallback:focusHistory,canJump:mid=>!deletedCurrentIds.has(mid),
  onChanged:patch=>{const message=history.find(x=>x.id===patch.id);if(message)message.pinned=patch.pinned;renderHistory()},
@@ -1343,7 +1358,8 @@ function showActions(opener){
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
  if(adapter?.batchMessages)action('選取多則訊息',()=>batchUI.open(actionOpener));
  if(!currentChat()?.forum||m.forumTopic===1)action('回覆',()=>beginReply(m));
- if(m.out&&m.text&&!m.rich)action('編輯',()=>beginEdit(m));
+ if(m.poll)action('查看投票',()=>pollUI.openVote(m,actionOpener));
+ if(m.out&&m.text&&!m.rich&&!m.poll)action('編輯',()=>beginEdit(m));
  if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
  if(canForwardMessage(m,currentChat())&&adapter.forwardMessage)action('轉傳',()=>showForwardPicker(id,m));
  if(!m.restricted&&m.text)action('複製文字',async()=>{await navigator.clipboard.writeText(publicMessageText(m,t));say('已複製')});
@@ -1607,6 +1623,7 @@ async function begin(a){if(!a.demo&&(pageFrozen||!tabOwnership.isOwned()))throw 
   merge([m]);if(replyTarget?.id===m.id)replyTarget=m;refreshReplyPreview();renderHistory();},
  onPinned:(id,ids,pinned)=>{if(adapter!==a)return;liveRevision++;if(id!==current)return;
   const selected=new Set(ids);for(const m of history)if(selected.has(m.id))m.pinned=pinned;renderHistory();},
+ onPoll:(id,mid,pollId)=>{if(adapter===a&&current&&(!id||String(current)===String(id))&&history.some(m=>m.poll?.id===pollId&&(!mid||m.id===mid)))scheduleReconcile('all');},
  onDraft:id=>{if(adapter===a)draftSync.remoteChanged(id);},
  onReconcile:kind=>{if(adapter===a){scheduleReconcile(kind);if(current&&kind==='all')draftSync.remoteChanged(current);}}
  });await refreshFolders();await refreshChats();say('已載入聊天列表');if(selectedChat)focusChat();else $('filter').focus();syncOfficialLanguage();}
