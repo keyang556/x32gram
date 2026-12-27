@@ -414,7 +414,11 @@ async function connectedAdapter(client,me){
     const bytes=await client.downloadMedia(m.raw,{signal,progressCallback:(done,total)=>progress(Number(done)/Number(total||1))});
     abortIfRequested(signal);if(!bytes||typeof bytes==='string')throw Error('無法取得附件');return new Blob([bytes]);
    },
-;
+   sponsors:async(id)=>{const res=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id)}));return res.messages||[];},
+   viewSponsor:async(ad)=>client.invoke(new Api.messages.ViewSponsoredMessage({randomId:ad.randomId})),
+   clickSponsor:async(ad)=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId})),
+   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onPoll,onReconcile,onDraft}={})=>{
+    let active=true,disconnected=false;
     const isFresh=newMessageDeduper();
     const forumRefresh=new Map(),forumVersions=new Map();let forumTimer=null,forumVersion=0;
     async function refreshForumCounts(){

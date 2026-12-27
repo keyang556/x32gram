@@ -1025,6 +1025,17 @@ async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
+async function loadSponsors(id,gen,{preserve=false}={}){
+ const a=adapter;
+ const clear=()=>{sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;};
+ if(!preserve)clear();
+ if(!a?.sponsors||currentChat()?.type!=='channel')return;
+ const ads=await a.sponsors(id);
+ if(gen!==generation||a!==adapter||id!==current)return;
+ if(preserve)clear();
+ sponsorObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting&&entry.intersectionRatio>.5){const ad=ads[Number(entry.target.dataset.ad)];sponsorObserver.unobserve(entry.target);a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')});}},{threshold:.5});
+ $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('strong');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const a=document.createElement('a');a.href=safe;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');a.addEventListener('click',()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})});card.append(a)}$('sponsors').append(card);sponsorObserver.observe(card)});
+}
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  if(String(id)!==current)clearTyping();
  if(busy)return;
