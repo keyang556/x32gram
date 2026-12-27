@@ -187,7 +187,7 @@ function updateAppConfigStatus(){ $('appConfigStatus').textContent=t(deploymentC
 }
 restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
-let composerEntities=[],formatText='',editBaseText=null,editBaseEntities=[];
+let composerEntities=[],formatText='',editBaseText=null,editBaseEntities=[],composerComposing=false;
 let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
 let editKeepsSpoiler=false;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
@@ -442,7 +442,8 @@ function syncComposerFormatting(){
  }
 }
 $('messageText').addEventListener('input',e=>{if(!e.isComposing)syncComposerFormatting();updateSendAvailability();if(!editId&&!e.isComposing)composerDraftChanged();});
-$('messageText').addEventListener('compositionend',()=>{syncComposerFormatting();updateSendAvailability();if(!editId)composerDraftChanged();});
+$('messageText').addEventListener('compositionstart',()=>{composerComposing=true;});
+$('messageText').addEventListener('compositionend',()=>{composerComposing=false;syncComposerFormatting();updateSendAvailability();if(!editId)composerDraftChanged();});
 $('applyComposerFormat').addEventListener('click',()=>{
  if(busy||voiceCaptureActive())return;
  syncComposerFormatting();const input=$('messageText'),start=input.selectionStart,end=input.selectionEnd;
@@ -871,7 +872,7 @@ function renderDraftSync(kind=draftSyncKind){
  $('cloudDraftUseRemote').hidden=$('cloudDraftUseLocal').hidden=!conflict;$('cloudDraftRetry').hidden=!retry;
 }
 const draftSync=createDraftSync({
- read:()=>readOrdinaryDraft(),apply:d=>{applyOrdinaryDraft(d);refreshVoiceControls();},
+ read:()=>readOrdinaryDraft(),apply:d=>{const accepted=applyOrdinaryDraft(d);refreshVoiceControls();return accepted;},
  status:renderDraftSync,canRead:()=>!busy&&!voiceCaptureActive()&&!composerComposing
 });
 function activateCloudDraft(){
@@ -1566,7 +1567,7 @@ async function runReconcile(){
  }catch{}finally{reconcileRunning=false;if(adapter===a&&reconcileKind){clearTimeout(reconcileTimer);reconcileTimer=setTimeout(runReconcile,650);}}
 }
 function announceIncoming(){incomingCount++;clearTimeout(incomingTimer);incomingTimer=setTimeout(()=>{say('收到 {count} 則新訊息，焦點未移動',{count:incomingCount});incomingCount=0},500)}
-async function begin(a){if(!a.demo&&!tabOwnership.isOwned())throw Error('TAB_OWNERSHIP_REQUIRED');draftSync.configure(a,false);$('cloudDraftEnabled').checked=false;adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');renderSettingsAccount();unsubscribe=a.subscribe((id,m,meta={})=>{
+async function begin(a){if(!a.demo&&(pageFrozen||!tabOwnership.isOwned()))throw Error('TAB_OWNERSHIP_REQUIRED');draftSync.configure(a,false);$('cloudDraftEnabled').checked=false;adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');renderSettingsAccount();unsubscribe=a.subscribe((id,m,meta={})=>{
  if(adapter!==a)return;
  liveRevision++;
  let d=dialogs.find(d=>d.id===id)||folderScan?.rows.get(id)||(current===id?currentChat():null);
@@ -1777,6 +1778,9 @@ window.addEventListener('pagehide',e=>{
  if(!a||a.demo)return;
  busy=true;$('app').inert=true;generation++;unsubscribe?.();unsubscribe=null;
  callUi.detach();sounds.stop();browserNotifications.dismiss();
+ // Invalidate queued UI callbacks before releasing the live ownership.
+ // The restored document is always reloaded, never reconnected.
+ adapter=null;clearTimeout(readTimer);queuedRead=null;clearTimeout(reconcileTimer);reconcileKind=null;
  void disconnectOwnedTab(a).then(ok=>{if(ok)void tabOwnership.release();});
 });
 window.addEventListener('pageshow',e=>{if(e.persisted&&pageFrozen)location.reload()});
