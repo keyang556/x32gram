@@ -238,3 +238,9 @@ Reviewed against Community-Access/accessibility-agents revision `a538edc` with t
 Native labelled Premium account checkbox, visible cross-device scope, status announcement and fresh verified server readback; never suppress official ads locally. The sponsor display uses a separately labelled complementary landmark after message history without additional message headings or automatic speech, maintaining ordinary Tab access and view/click reporting. Reviewed forms, keyboard, and live-region guidance; real ads and physical AT need live verification.
 
 Final integrated Chromium 158 synthetic demo: composer editing/cancel/save and message navigation passed (axe 0 violations/29 passes); forum picker/reader passed (0/21, 0/19); vote/create/mobile vote passed (0/21, 0/20, 0/21); account sponsored-message setting passed (0 violations, 0 incomplete, 19 passes). No uncaught browser errors in these checks. The static bundle and unit suite were also verified. Not a conformance or live-account claim.
+
+## Sponsored link confirmation (2026-12-26)
+
+Sponsored links outside Telegram's own hosts use the confirmation dialog for links in messages: Cancel has focus first, the actual address is shown, and closing returns focus to the link. Telegram's hosts open directly.
+
+Verification: unit tests cover asking, direct opening, the middle button and one report per opening. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium: Enter, Escape and confirming. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.

@@ -1,4 +1,5 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
+import {sponsorLink} from './sponsor-link.mjs';
 import {sponsorViewWatch} from './sponsor-view.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
@@ -1035,7 +1036,9 @@ async function loadSponsors(id,gen,{preserve=false}={}){
  if(gen!==generation||a!==adapter||id!==current)return;
  if(preserve)clear();
  sponsorObserver=sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')}));
- $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section'),[start,end]=sponsorObserver.marks(ad);const h=document.createElement('strong');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(start,h,p,end);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const link=document.createElement('a');link.href=safe;link.target='_blank';link.rel='noopener noreferrer';link.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');link.addEventListener('click',()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})});card.append(link)}$('sponsors').append(card)});
+ $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section'),[start,end]=sponsorObserver.marks(ad);const h=document.createElement('strong');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(start,h,p,end);
+  card.append(...sponsorLink(t,ad,{review:showLinkReview,onClick:()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})}}));
+  $('sponsors').append(card)});
 }
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  if(String(id)!==current)clearTyping();
