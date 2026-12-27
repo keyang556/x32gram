@@ -228,3 +228,9 @@ guidance at a538edc9 were reviewed directly; specialist-agent results were
 not available. Chromium's executable is missing in this environment and
 the Playwright browser download was blocked, so browser/axe scans and manual
 NVDA/TalkBack interaction have not been completed for this change.
+
+## Alpha 26 uncertain text/voice send recovery
+
+Use native H3, status text, escaped content, labelled native audio preview, and explicitly named buttons. The retry button remains disabled until the user refreshes history; an acknowledged message ID disables retry permanently and is reconciled only by exact message readback for the original peer. New/modified drafts are not cleared by resolution of another send. The same automatic reading and keyboard pathways remain; no global interception of screen-reader navigation. The existing `role=status` announces state changes in six locales. Pending content is RAM-only and bounded to four conversations.
+
+Reviewed against Community-Access/accessibility-agents revision `a538edc` with the keyboard, ARIA, and live-region checklists (direct review, not a separate specialist audit). Unit tests cover the precommit boundary, immutable random ID retry, blocked blind retry, acknowledged-message recovery, failed retry and localization. The isolated unit suite passed 203/203 and webpack built successfully. An attempted synthetic browser smoke test was blocked because the installed Chromium launcher pointed to an absent executable; no axe pass is claimed here. Physical screen readers and live Telegram network failure behavior are not tested.

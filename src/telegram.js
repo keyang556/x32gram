@@ -2,6 +2,7 @@ import {createSponsoredAccountAdapter} from './sponsored-settings.mjs';
 import {normalizeDraft,apiDraft} from './draft-sync.mjs';
 import {createForumAdapter,forumTopicId} from './forum-topics.mjs';
 import {normalizePoll,createPollAdapter} from './polls.mjs';
+import {acknowledgedSendId} from './reliable-send.mjs';
 import {createDiscoveryAdapter} from './discovery.mjs';
 import {normalizeMessageSpoilers} from './message-spoilers.mjs';
 import {buildTelegramEntities,deriveEditedEntities} from './composer-entities.mjs';
@@ -117,6 +118,24 @@ async function connectedAdapter(client,me){
    if(!Array.from(result||[]).some(m=>m?.id===replyTo&&m.className!=='MessageEmpty'&&canonicalPeerId(m.peerId,utils.getPeerId,selfId)===String(id)&&forumTopicId(m)===1))throw Error('FORUM_REPLY_NOT_SUPPORTED');
   }
   function attachmentReply(replyTo){return replyTo?new Api.InputReplyToMessage({replyToMsgId:replyTo}):undefined;}
+  function sameSendPeer(id,row){return Number.isSafeInteger(row?.id)&&row.id>0&&row.peerId&&String(utils.getPeerId(row.peerId))===String(id);}
+  async function readExactSend(id,mid){
+   const rows=Array.from(await client.getMessages(peer(id),{ids:[mid]}));
+   const row=rows.find(m=>m?.id===mid&&m.className==='Message'&&sameSendPeer(id,m));
+   if(!row)throw Error('SEND_UNCONFIRMED');return row;
+  }
+  async function committedSend(id,target,request,commit,acknowledge,kind){
+   commit();const result=await client.invoke(request);
+   const ack=acknowledgedSendId(result,request.randomId);if(ack)acknowledge(ack);
+   // Teleproto's response mapper handles UpdateMessageID but excludes
+   // UpdateShortSentMessage. For either format, fetch the *exact* acknowledged
+   // message ID when the response lacks the row; never guess from history.
+   let row=client._getResponseMessage(request,result,target);
+   if(!sameSendPeer(id,row)||ack&&row.id!==ack)row=ack?await readExactSend(id,ack):null;
+   if(!sameSendPeer(id,row)||kind==='voice'&&!row.media?.document?.attributes?.some(a=>a.className==='DocumentAttributeAudio'&&a.voice))throw Error('SEND_UNCONFIRMED');
+   return normalize(row,map.get(id));
+  }
+
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
    ...createSponsoredAccountAdapter({client,Api,selfId:me.id}),
    ...createForumAdapter({client,Api,peer,peerId:x=>utils.getPeerId(x),getDialog:id=>map.get(id),normalize,getDialogSnapshot}),
@@ -324,6 +343,16 @@ async function connectedAdapter(client,me){
     if(!Array.isArray(rows)||rows.length!==files.length)throw Error('FILE_GROUP_UNCONFIRMED');
     return rows.map(row=>verifyAttachment(id,row));
    },
+   newSendId:()=>helpers.generateRandomLong(true),
+   readConfirmedSend:async(id,mid)=>normalize(await readExactSend(id,mid),map.get(id)),
+   sendTextReliable:async(id,text,replyTo,randomId,commit,acknowledge,formatOptions={})=>{
+    await verifyForumReply(id,replyTo);
+    const target=peer(id);
+    // The composer entity support is merged separately. Build entity objects
+    // from its validated descriptors here; never reparse text as Markdown.
+    const request=new Api.messages.SendMessage({peer:target,message:text,entities:buildTelegramEntities(Api,text,formatOptions.entities||[]),replyTo:attachmentReply(replyTo),randomId});
+    return committedSend(id,target,request,commit,acknowledge,'text');
+   },
    send:async(id,text,file,replyTo,progress,signal,{entities=[]}={})=>{
     await verifyForumReply(id,replyTo);
     if(!file)return normalize(await client.sendMessage(peer(id),{message:text,replyTo,formattingEntities:buildTelegramEntities(Api,text,entities)}),map.get(id));
@@ -346,17 +375,15 @@ async function connectedAdapter(client,me){
     return normalize(await client.sendFile(peer(id),{file:input,caption:text,replyTo,forceDocument:true,
      formattingEntities:buildTelegramEntities(Api,text,entities),progressCallback:onProgress,attributes:[new Api.DocumentAttributeFilename({fileName:file.name})]}),map.get(id));
    },
-   sendVoice:async(id,prepared,replyTo,progress,signal)=>{
+   sendVoice:async(id,prepared,replyTo,progress,signal,randomId=helpers.generateRandomLong(true),commit=()=>{},acknowledge=()=>{})=>{
     await verifyForumReply(id,replyTo);
     abortIfRequested(signal);
     if(!prepared?.blob?.size||prepared.blob.size>Math.min(uploadLimit,16*1024*1024)||prepared.blob.type!=='audio/ogg'||!Number.isInteger(prepared.duration)||prepared.duration<1||prepared.duration>602)throw Error('VOICE_FILE_INVALID');
-    const file=new File([prepared.blob],'voice.ogg',{type:'audio/ogg'});
-    const onProgress=value=>{onProgress.isCanceled=!!signal?.aborted;progress(value);};
-    signal?.addEventListener('abort',()=>{onProgress.isCanceled=true},{once:true});
-    // Teleproto infers audio/ogg from the .ogg extension; forceDocument must
-    // remain false so Telegram receives a voice-note attribute, not forceFile.
-    return normalize(await client.sendFile(peer(id),{file,caption:'',replyTo,voiceNote:true,forceDocument:false,
-     formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeAudio({duration:prepared.duration,voice:true})]}),map.get(id));
+    const target=peer(id),file=new File([prepared.blob],'voice.ogg',{type:'audio/ogg'});
+    const input=await uploadAttachment(file,progress,signal);
+    const request=new Api.messages.SendMedia({peer:target,media:new Api.InputMediaUploadedDocument({file:input,mimeType:'audio/ogg',forceFile:false,attributes:[new Api.DocumentAttributeAudio({duration:prepared.duration,voice:true})]}),message:'',replyTo:attachmentReply(replyTo),randomId});
+    abortIfRequested(signal);
+    return committedSend(id,target,request,commit,acknowledge,'voice');
    },
    edit:async(id,mid,text,{keepSpoiler=false,expectedText,expectedEntities,entities}={})=>{
     const input=peer(id),original=Array.from(await client.getMessages(input,{ids:[mid]})).find(m=>m?.className==='Message'&&m.id===mid&&m.peerId&&String(utils.getPeerId(m.peerId))===String(id));

@@ -64,6 +64,12 @@ Browser or operating-system shortcuts may take precedence. Native buttons remain
 - Spoiler text and overlapping link destinations stay concealed in summaries, searches, reply previews and exports until explicitly revealed. Eligible messages have an independent reveal/hide control.
 - New/edit/pin/folder updates are reconciled in bounded windows; unknown peers are resolved authoritatively. Reconnect reconciles the loaded window; an offline gap can require reopening newest history explicitly. No focus stealing on incoming messages.
 
+## Recovering uncertain text and voice sends
+
+A failed text or voice operation is not automatically retried. Before the server send request begins, an upload or other failure leaves the content available for a normal retry. After the send request begins, a timeout or missing confirmation opens a peer-bound recovery section. The original text or recording and random identifier are retained in memory, and additional sends in that chat are blocked until the attempt is resolved. A voice recording can be previewed again.
+
+Refresh and check chat history before choosing an action. If Telegram returned an exact message ID but retrieval failed, x32gram requests that exact ID and will not retry the send. Otherwise, after you check the chat, the retry button resubmits the original payload with the same Telegram random ID (not whatever is now in the composer). Telegram may still reject a retry or return an unclear result; no matching by identical text, time, or most recent message is used. Choosing discard removes the local pending content without sending anything or deleting a remote message. A changed draft or a different edit is not erased. Up to four chats may have outstanding pending attempts; resolve them before sending more. These records are not persisted across logout or page reload; the browser may warn before leaving, but it is not a durable outbox. Real account behavior remains unverified.
+
 ## Attachments and batch operations
 
 - Up to ten attachments, removable individually. Default sends documents separately with caption on the first; experimental native group sending verifies returned grouping IDs. Unattempted files remain available for retry, but attempted and unconfirmed files are not automatically retried.

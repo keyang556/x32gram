@@ -79,6 +79,6 @@ test('Voice controls and status use all six locales; Telegram adapter sends a vo
  for(const {code} of LANGUAGES){setLocale(code);for(const key of ['語音訊息錄音','錄製語音訊息','停止錄音','取消語音錄音','傳送語音訊息','正在錄音。'])if(code!=='zh-Hant')assert.notEqual(t(key),key)}
  setLocale('zh-Hant');
  const adapter=await readFile(new URL('../src/telegram.js',import.meta.url),'utf8');
- assert.match(adapter,/voiceNote:true,forceDocument:false/);
+ assert.match(adapter,/mimeType:'audio\/ogg',forceFile:false/); // explicit raw voice-media send, not generic forced document
  assert.match(adapter,/DocumentAttributeAudio\(\{duration:prepared.duration,voice:true\}\)/);
 });

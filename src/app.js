@@ -5,6 +5,7 @@ import {createForumUI} from './forum-ui.mjs';
 import {createComposerDrafts,ordinaryDraft} from './composer-draft.mjs';
 import {snapshotEntities,getEditEntities,remapComposeEntities,applyComposeFormat,clearComposeStyles} from './composer-entities.mjs';
 import {createPollUI} from './poll-ui.mjs';
+import {createSendAttempt,runSendAttempt,canRetrySend,reviewSend} from './reliable-send.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -196,6 +197,33 @@ let typingTimer=null,typingChat=null;
 let entryUnreadSnapshot=null,selectedAttachments=[],selectionRejected=false;
 let liveRevision=0,reconcileTimer=null,reconcileKind=null,reconcileRunning=false;
 let queuedRead=null;
+// Send attempts are peer-bound and kept in RAM, never localStorage or a
+// third-party service. A pending voice attempt holds the original Blob.
+const pendingSends=new Map();let pendingVoiceBlob=null,pendingVoiceUrl=null,activeReliableSends=0;
+const pendingSendLimit=()=>pendingSends.size>=4;
+const warnPendingDeparture=e=>{e.preventDefault();e.returnValue='';};
+function syncPendingDepartureGuard(){
+ const shouldWarn=!!(pendingSends.size||activeReliableSends);
+ if(shouldWarn)window.addEventListener('beforeunload',warnPendingDeparture);
+ else window.removeEventListener('beforeunload',warnPendingDeparture);
+}
+function currentPendingSend(){const attempt=pendingSends.get(String(current));return attempt?.adapter===adapter?attempt:null;}
+function pendingSendNotice(attempt){return attempt.acknowledgedId?'Telegram 已回覆訊息識別碼，但尚未取得訊息。請重新整理以確認，不要重送。':attempt.reviewed?'聊天已重新整理。若確認未收到，可使用相同識別碼重試原本的傳送。':'Telegram 可能已收到這則訊息。內容保留，請先重新整理並檢查聊天，不會自動重送。';}
+function renderPendingSend(){
+ syncPendingDepartureGuard();
+ const attempt=currentPendingSend(),panel=$('pendingSendPanel'),player=$('pendingSendAudio'),preview=$('pendingSendText');
+ panel.hidden=!attempt&&!pendingSendLimit();
+ const text=attempt?.kind==='text'?attempt.payload.text:'';preview.hidden=!text;if(preview.textContent!==text)preview.textContent=text;
+ const blob=attempt?.kind==='voice'&&!busy?attempt.payload.prepared.blob:null;
+ if(blob!==pendingVoiceBlob){player.pause();player.removeAttribute('src');if(pendingVoiceUrl)URL.revokeObjectURL(pendingVoiceUrl);pendingVoiceBlob=blob;pendingVoiceUrl=blob?URL.createObjectURL(blob):null;if(pendingVoiceUrl)player.src=pendingVoiceUrl;player.load();}
+ player.hidden=!blob;
+ const status=attempt?t(pendingSendNotice(attempt)):pendingSendLimit()?t('已有四個待確認的傳送，請前往原本的聊天處理後再傳送。'):'';if($('pendingSendStatus').textContent!==status)$('pendingSendStatus').textContent=status;
+ for(const key of ['reviewPendingSend','retryPendingSend','discardPendingSend'])$(key).hidden=!attempt;
+ $('reviewPendingSend').disabled=busy||!attempt;$('retryPendingSend').disabled=busy||!canRetrySend(attempt);$('discardPendingSend').disabled=busy||!attempt;
+}
+function focusPendingReview(){if(currentPendingSend()&&conversationVisible()&&(document.activeElement===document.body||['send','sendVoice','messageText','cancelTransfer','retryPendingSend'].includes(document.activeElement?.id)))$('reviewPendingSend').focus();}
+function rememberUncertainSend(a,id,attempt){if(a!==adapter)return;attempt.adapter=a;attempt.peer=id;pendingSends.set(String(id),attempt);renderPendingSend();say(pendingSendNotice(attempt));}
+
 function rememberDialogSnapshot(snapshot){
  if(!snapshot?.id)return null;
  const id=snapshot.id;
@@ -423,11 +451,12 @@ function updateSendAvailability(){
  refreshComposerName();
  const inactive=busy||voiceCaptureActive();
  $('cancelReply').disabled=inactive;$('discardSavedEdit').disabled=inactive;
- $('send').disabled=!canSubmitMessage({text:$('messageText').value,files:selectedAttachments,maxBytes:adapter?.uploadLimit??Infinity,editing:!!editId,busy:inactive,ready:!selectionRejected&&!!adapter&&!!current&&!$('conversationControls').hidden});
- $('attachment').disabled=inactive||!!editId;
+ $('send').disabled=!canSubmitMessage({text:$('messageText').value,files:selectedAttachments,maxBytes:adapter?.uploadLimit??Infinity,editing:!!editId,busy:inactive||!!currentPendingSend()||pendingSendLimit(),ready:!selectionRejected&&!!adapter&&!!current&&!$('conversationControls').hidden});
+ renderPendingSend();
+ $('attachment').disabled=inactive||!!editId||!!currentPendingSend()||pendingSendLimit();
  $('applyComposerFormat').disabled=inactive;$('clearComposerStyles').disabled=inactive;
  $('composerFormatKind').disabled=inactive;
- $('createPoll').hidden=!adapter?.canCreatePoll?.(current);$('createPoll').disabled=inactive||!!editId||!current||$('conversationControls').hidden;
+ $('createPoll').hidden=!adapter?.canCreatePoll?.(current);$('createPoll').disabled=inactive||!!currentPendingSend()||pendingSendLimit()||!!editId||!current||$('conversationControls').hidden;
  $('removeAttachment').disabled=inactive;$('groupAttachments').disabled=inactive;
  for(const remove of $('attachmentList').querySelectorAll('button'))remove.disabled=inactive;
 }
@@ -882,7 +911,7 @@ function renderDraftSync(kind=draftSyncKind){
 }
 const draftSync=createDraftSync({
  read:()=>readOrdinaryDraft(),apply:d=>{const accepted=applyOrdinaryDraft(d);refreshVoiceControls();return accepted;},
- status:renderDraftSync,canRead:()=>!busy&&!voiceCaptureActive()&&!composerComposing
+ status:renderDraftSync,canRead:()=>!busy&&!voiceCaptureActive()&&!composerComposing&&!currentPendingSend(),canSync:id=>!pendingSends.has(String(id))
 });
 function activateCloudDraft(){
  if(!current||$('conversationControls').hidden||currentChat()?.forum||currentChat()?.canPost===false)return;
@@ -1038,7 +1067,7 @@ async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
   say('已開啟 {name}，{count} 則訊息',{name:$('conversationTitle').textContent,count:history.length});
  }catch(e){if(gen===generation){$('conversation').removeAttribute('aria-busy');fail(e);if(conversationVisible())$('conversationTitle').focus();}}
 }
-async function refreshHistory(){if(!current||busy||loadingOlder)return;const gen=generation,id=current,known=new Set(history.map(m=>m.id));busy=true;try{const result=withoutDeleted(await adapter.messages(id));if(gen!==generation)return;if(historyWindowEnd!==null){stopVoicePlayback();setHistoryWindow();history=result;selectedMessage=result.length?String(result.at(-1).id):null;}else {const first=result[0]?.id,last=result.at(-1)?.id;history=mergeMessageWindow(history.filter(m=>(first&&m.id<first)||(!known.has(m.id)&&(!last||m.id>last))),result);}renderHistory();say('已重新整理訊息');}catch(e){fail(e)}finally{busy=false;refreshVoiceControls();}}
+async function refreshHistory(){if(!current||busy||loadingOlder)return false;const gen=generation,id=current,known=new Set(history.map(m=>m.id));busy=true;try{const result=withoutDeleted(await adapter.messages(id));if(gen!==generation)return;if(historyWindowEnd!==null){stopVoicePlayback();setHistoryWindow();history=result;selectedMessage=result.length?String(result.at(-1).id):null;}else {const first=result[0]?.id,last=result.at(-1)?.id;history=mergeMessageWindow(history.filter(m=>(first&&m.id<first)||(!known.has(m.id)&&(!last||m.id>last))),result);}renderHistory();say('已重新整理訊息');return true;}catch(e){fail(e);return false;}finally{busy=false;refreshVoiceControls();}}
 async function older(step=false){if(!current||busy||!history.length||loadingOlder)return;loadingOlder=true;const gen=generation,id=current,before=history[0].id;try{const result=await adapter.messages(id,before);if(gen!==generation)return;merge(result);renderHistory();if(step===true&&selectedMessage===String(before)&&document.activeElement?.closest('#history')){const pos=history.findIndex(x=>x.id===before);if(pos>0)chooseMsg(history[pos-1].id,true);}say(result.length?'已載入 {count} 則較舊訊息':'無更多較舊訊息',{count:result.length});}catch(e){fail(e)}finally{loadingOlder=false}}
 function moveMessage(delta){const i=history.findIndex(m=>String(m.id)===selectedMessage);const m=history[i+delta];if(m)chooseMsg(m.id,true);else if(delta<0&&i===0){focusHistory();older(true)}}
 function focusCompose(){if(current)setPane('conversation');refreshVoiceControls();$('messageText').focus()}
@@ -1054,7 +1083,7 @@ function finishTransfer(){const focused=document.activeElement===$('cancelTransf
 let voiceOwner=null,voiceSending=false,voiceCallActive=false,voiceStatusKey='',voicePreviewUrl=null,voicePreviewBlob=null,voiceElapsedTimer=null,lastVoicePhase='idle';
 const voiceErrors={VOICE_UNSUPPORTED:'此瀏覽器不支援安全的 Opus 麥克風錄音。',VOICE_MIC_DENIED:'無法使用麥克風，請檢查權限與裝置。',VOICE_RECORD_FAILED:'語音錄音失敗，未傳送任何內容。',VOICE_MIC_ENDED:'麥克風連線已中斷，錄音已取消。',VOICE_EMPTY:'錄音沒有音訊資料。',VOICE_FORMAT_FAILED:'無法將錄音轉換成 Telegram 所需的單聲道 Ogg Opus，未傳送任何內容。',VOICE_TOO_LARGE:'錄音超過大小限制，已取消。',VOICE_CANCELED:'錄音已取消。'};
 const voicePhases={requesting:'正在等待麥克風權限，尚未錄音。',recording:'正在錄音。',processing:'錄音已停止，正在準備語音訊息。',ready:'錄音已完成，可以試聽或傳送。'};
-function canUseVoice(){return !!(adapter?.sendVoice&&current&&!busy&&!voiceCallActive&&callUi.getPhase()!=='incoming'&&!editId&&conversationVisible()&&!$('conversationControls').hidden&&currentChat()?.canPost!==false&&document.visibilityState==='visible'&&!document.querySelector('dialog[open]'));}
+function canUseVoice(){return !!(adapter?.sendVoice&&current&&!busy&&!pendingSendLimit()&&!currentPendingSend()&&!voiceCallActive&&callUi.getPhase()!=='incoming'&&!editId&&conversationVisible()&&!$('conversationControls').hidden&&currentChat()?.canPost!==false&&document.visibilityState==='visible'&&!document.querySelector('dialog[open]'));}
 function canStartVoice(){return canUseVoice()&&voiceRecorder.getPhase()==='idle'&&!selectionRejected&&!selectedAttachments.length&&!$('messageText').value.trim();}
 const voiceCaptureActive=()=>voiceRecorder.getPhase()!=='idle'||voiceSending;
 function voiceOwnerValid(){return !!voiceOwner&&voiceOwner.adapter===adapter&&voiceOwner.id===current&&voiceOwner.generation===generation;}
@@ -1112,23 +1141,86 @@ async function startVoice(){
 $('recordVoice').addEventListener('click',startVoice);
 $('stopVoice').addEventListener('click',()=>voiceRecorder.stop());
 $('cancelVoice').addEventListener('click',cancelVoiceCapture);
+// Only the adapter may announce the network commit boundary. Upload progress
+// at 100% is not server acceptance of a voice message.
+async function performReliableSend(a,id,attempt){
+ activeReliableSends++;syncPendingDepartureGuard();
+ try{return await runSendAttempt(attempt,(attempt,commit,acknowledge)=>transmitSendAttempt(a,id,attempt,commit,acknowledge));}
+ finally{activeReliableSends--;syncPendingDepartureGuard();}
+}
+function transmitSendAttempt(a,id,attempt,commit,acknowledge){
+ if(attempt.kind==='text')return a.sendTextReliable(id,attempt.payload.text,attempt.payload.reply,attempt.randomId,commit,acknowledge,attempt.payload.formatOptions);
+ const signal=startTransfer();
+ return a.sendVoice(id,attempt.payload.prepared,attempt.payload.reply,progress,signal,attempt.randomId,()=>{completeUpload=true;$('cancelTransfer').disabled=true;commit();},acknowledge);
+}
+function clearPendingDraft(attempt){
+ // Do not erase new text, a new reply or an independent edit typed while the
+ // old operation was pending, and never turn an old retry into a new send.
+ const {text,reply}=attempt.payload;
+ const ordinary=readOrdinaryDraft();
+ if(ordinary.replyTo!==reply)return;
+ if(attempt.kind==='text'&&ordinary.text===text&&JSON.stringify(ordinary.entities)===JSON.stringify(attempt.payload.formatOptions?.entities||[])){
+  if(editId){drafts.remove(current);}else{replaceComposerText('');clearReply();drafts.remove(current);}
+  composerDraftChanged();
+ }else if(attempt.kind==='voice'&&!ordinary.text.trim()&&!editId)clearReply();
+}
+function finishPendingSend(attempt,message){
+ if(attempt.adapter!==adapter||String(attempt.peer)!==String(current)||currentPendingSend()!==attempt)return;
+ pendingSends.delete(String(current));clearPendingDraft(attempt);draftSync.remoteChanged(current);
+ if(message){updateFolderMessage(current,message);merge([message]);renderHistory();say('已確認原本傳送的訊息。');sounds.play(outgoingSoundEvent(soundSettings,!!attempt.payload.reply));}
+ else say('已捨棄待確認內容，未重新傳送。');
+ renderPendingSend();focusCompose();
+}
+$('discardPendingSend').addEventListener('click',()=>{const attempt=currentPendingSend();if(attempt&&!busy)finishPendingSend(attempt);});
+$('reviewPendingSend').addEventListener('click',async()=>{
+ const attempt=currentPendingSend(),a=adapter,id=current,gen=generation;if(!attempt||busy||loadingOlder)return;
+ if(attempt.acknowledgedId){
+  busy=true;updateSendAvailability();
+  try{
+   const m=await a.readConfirmedSend(id,attempt.acknowledgedId);
+   if(a===adapter&&gen===generation&&currentPendingSend()===attempt&&m?.id===attempt.acknowledgedId)finishPendingSend(attempt,m);
+  }catch{if(a===adapter&&gen===generation)say('重新整理失敗，仍無法確認傳送結果。');}
+  finally{busy=false;refreshVoiceControls();focusPendingReview();}
+ }else{
+  const refreshed=await refreshHistory();
+  if(a!==adapter||gen!==generation||currentPendingSend()!==attempt)return;
+  if(refreshed){reviewSend(attempt);renderPendingSend();say(pendingSendNotice(attempt));if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();}
+  else say('重新整理失敗，仍無法確認傳送結果。');
+ }
+});
+$('retryPendingSend').addEventListener('click',async()=>{
+ const attempt=currentPendingSend(),a=adapter,id=current,gen=generation;
+ if(!canRetrySend(attempt)||busy||loadingOlder||!conversationVisible())return;
+ busy=true;updateSendAvailability();say('正在重試原本的傳送…');
+ try{
+  const result=await performReliableSend(a,id,attempt);
+  if(a!==adapter||gen!==generation)return;
+  if(result.status==='sent')finishPendingSend(attempt,result.message);
+  else if(result.status==='uncertain')say(pendingSendNotice(attempt));
+ }finally{busy=false;finishTransfer();refreshVoiceControls();focusPendingReview();}
+});
 async function sendVoiceRecording(expectedOwner=voiceOwner){
  const prepared=voiceRecorder.getPrepared();
  if(!prepared||voiceRecorder.getPhase()!=='ready'||voiceSending||expectedOwner!==voiceOwner||!voiceOwnerValid()||!canUseVoice())return false;
  const a=adapter,id=current,gen=generation,reply=replyTo;
+ const attempt=createSendAttempt('voice',a.newSendId(),{prepared,reply});
  voiceSending=true;busy=true;refreshVoiceControls();writeVoiceStatus('正在傳送語音訊息。');$('send').disabled=true;
  try{
-  const signal=startTransfer();
-  const m=await a.sendVoice(id,prepared,reply,value=>{progress(value);if(value>=1){completeUpload=true;$('cancelTransfer').disabled=true;}},signal);
-  voiceRecorder.cancel(); // discard the locally held recording only after Telegram acknowledges it
-  if(adapter===a&&gen===generation){
-   updateFolderMessage(id,m);merge([m]);renderHistory();
-   if(replyTo===reply)clearReply();
-   writeVoiceStatus(a.demo?'語音訊息已在離線示範中加入，沒有上傳。':'語音訊息已傳送。');sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
-  }
- }catch(e){
-  if(voiceRecorder.getPrepared())writeVoiceStatus('傳送失敗；錄音仍保留，可重試或取消。');else fail(e);
- }finally{voiceSending=false;busy=false;finishTransfer();refreshVoiceControls();}
+  const result=await performReliableSend(a,id,attempt);
+  if(result.status==='sent'){
+   if(voiceRecorder.getPrepared()===prepared)voiceRecorder.cancel();
+   if(adapter===a&&gen===generation){
+    const m=result.message;updateFolderMessage(id,m);merge([m]);renderHistory();
+    if(replyTo===reply)clearReply();
+    writeVoiceStatus(a.demo?'語音訊息已在離線示範中加入，沒有上傳。':'語音訊息已傳送。');sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
+   }
+  }else if(result.status==='uncertain'){
+   // Move the immutable Blob to peer-bound pending state. Even if a call or
+   // chat switch cancels the recorder, this send can be independently reviewed.
+   if(voiceRecorder.getPrepared()===prepared)voiceRecorder.cancel();
+   rememberUncertainSend(a,id,attempt);
+  }else if(voiceRecorder.getPrepared()===prepared)writeVoiceStatus('尚未提出傳送請求，內容仍保留。');
+ }finally{voiceSending=false;busy=false;finishTransfer();refreshVoiceControls();focusPendingReview();}
  return true;
 }
 $('sendVoice').addEventListener('click',()=>sendVoiceRecording());
@@ -1285,7 +1377,7 @@ function receiveDeletion(event){
  if(changed)renderChats();
 }
 const pollUI=createPollUI({$,t,getAdapter:()=>adapter,getChat:currentChat,
- isBusy:()=>busy||loadingOlder||settingsTransferBusy||chatActionBusy||voiceCaptureActive(),setBusy:value=>{busy=value;refreshVoiceControls()},
+ isBusy:()=>busy||loadingOlder||settingsTransferBusy||chatActionBusy||voiceCaptureActive()||!!currentPendingSend()||pendingSendLimit(),setBusy:value=>{busy=value;refreshVoiceControls()},
  onChanged:m=>{if(history.some(x=>x.id===m.id)){merge([m]);renderHistory()}},
  onCreated:m=>{updateFolderMessage(current,m);merge([m]);renderHistory();sounds.play(outgoingSoundEvent(soundSettings,false));},
  focusFallback:focusHistory,say});
@@ -1502,7 +1594,7 @@ $('cancelReply').addEventListener('click',()=>{if(busy)return;clearReply();focus
 $('discardSavedEdit').addEventListener('click',()=>{if(busy||editId||!current)return;drafts.removeEdit(current);showComposerState();focusCompose();say('已捨棄暫存的編輯。');});
 $('messageText').addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();if(busy)return;if(editId||replyTo){clearReply();focusCompose();}else focusHistory()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();if(!$('send').disabled)$('composer').requestSubmit()}});
 $('composer').addEventListener('submit',async e=>{
- e.preventDefault();if(busy||!adapter||!current||voiceCaptureActive())return;
+ e.preventDefault();if(busy||!adapter||!current||voiceCaptureActive()||currentPendingSend()||pendingSendLimit()||composerComposing)return;
  syncComposerFormatting();const text=$('messageText').value,files=selectedAttachments.slice(),a=adapter,id=current,gen=generation,reply=replyTo,wasEditing=!!editId,entities=composerEntities.slice();
  clearFieldErrors('messageText','attachment');error('');$('attachmentStatus').textContent='';
  if(selectionRejected){validateAttachments();$('attachment').focus();return;}
@@ -1535,13 +1627,21 @@ $('composer').addEventListener('submit',async e=>{
    $('attachmentStatus').textContent=status+uncertain;
    if(document.activeElement===$('cancelTransfer')||document.activeElement===document.body||document.activeElement===$('send')||document.activeElement===$('messageText'))focusCompose();
   }else{
-   const m=wasEditing?await a.edit(id,editId,text,{keepSpoiler:editKeepsSpoiler,expectedText:editBaseText,expectedEntities:editBaseEntities,entities}):await a.send(id,text,null,reply,undefined,undefined,{entities});
+   let m;
+   if(wasEditing)m=await a.edit(id,editId,text,{keepSpoiler:editKeepsSpoiler,expectedText:editBaseText,expectedEntities:editBaseEntities,entities});
+   else{
+    const attempt=createSendAttempt('text',a.newSendId(),{text,reply,formatOptions:{entities:structuredClone(entities)}});
+    const result=await performReliableSend(a,id,attempt);
+    if(result.status==='uncertain'){rememberUncertainSend(a,id,attempt);return;}
+    if(result.status!=='sent'){say('尚未提出傳送請求，內容仍保留。');return;}
+    m=result.message;
+   }
    if(a!==adapter||gen!==generation)return;
    if(!wasEditing)updateFolderMessage(id,m);
    merge([m]);renderHistory();if(wasEditing)finishEdit();else{replaceComposerText('');clearAttachments();clearReply();drafts.remove(id);composerDraftChanged();}say('訊息已傳送或更新');if(!wasEditing)sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
   }
  }catch(e){if(e.message==='COMPOSER_EDIT_CHANGED'){say('原始訊息已在其他裝置更新；請取消編輯後重新載入。');}else if(e.message==='COMPOSER_FORMAT_UNSUPPORTED'){say('此訊息含有尚未支援的格式，無法安全編輯。');}else if(transferController?.signal.aborted&&!completeUpload)say('傳輸已取消');else fail(e)}
- finally{busy=false;$('messageText').readOnly=false;finishTransfer();refreshVoiceControls();}
+ finally{busy=false;$('messageText').readOnly=false;finishTransfer();refreshVoiceControls();focusPendingReview();}
 });
 // Reconnect, folder-order changes and update gaps trigger a debounced,
  // bounded reconciliation. Never jump from a historical context to the tail.
@@ -1637,6 +1737,7 @@ function setLoginBusy(value){
 }
 function resetClientUi(){
  draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
+ pendingSends.clear();renderPendingSend();
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
  settingsUi.close({returnFocus:false});forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();

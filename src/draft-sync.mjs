@@ -36,7 +36,7 @@ export function apiDraft(Api,peer,draft){
  return new Api.messages.SaveDraft({peer,message:d.text,entities:d.entities.map(e=>{const {className,...options}=e;return new Api[className](options);}),replyTo:d.replyTo?new Api.InputReplyToMessage({replyToMsgId:d.replyTo}):undefined});
 }
 // Multiple peer records are kept only for this session; never localStorage.
-export function createDraftSync({read,apply,status,canRead=()=>true,delay=900,setTimer=setTimeout,clearTimer=clearTimeout}){
+export function createDraftSync({read,apply,status,canRead=()=>true,canSync=()=>true,delay=900,setTimer=setTimeout,clearTimer=clearTimeout}){
  let adapter=null,enabled=false,selected=null,epoch=0;
  const records=new Map();
  const valid=(s,e)=>enabled&&adapter&&epoch===e&&records.get(s.id)===s;
@@ -49,13 +49,13 @@ export function createDraftSync({read,apply,status,canRead=()=>true,delay=900,se
  }
  function conflict(s,d){s.conflict=d;s.pending=false;report(s,'conflict');}
  async function refresh(s,allowWrite=false,force=false){
-  if(!enabled||!adapter)return;
+  if(!enabled||!adapter||!canSync(s.id))return;
   if(s.id===selected&&!canRead()){schedule(s);return;}
   if(s.running){s.refreshAgain=true;return;}
   const a=adapter,e=epoch;s.running=true;
   try{
    const remote=draftValue(await a.getDraft(s.id));
-   if(!valid(s,e))return;
+   if(!valid(s,e)||!canSync(s.id))return;
    if(s.id===selected&&!canRead()){schedule(s);return;}
    const current=local(s);s.local=current;
    if(!s.baseline){
@@ -73,7 +73,7 @@ export function createDraftSync({read,apply,status,canRead=()=>true,delay=900,se
    if(!allowWrite||(!s.pending&&!force)){conflict(s,remote);return;}
    // Recheck lifetime after read and before any write. Only explicit changes
    // or a conflict choice can write. Capture the exact value being written.
-   if(!valid(s,e))return;
+   if(!valid(s,e)||!canSync(s.id))return;
    if(force&&!equalDraft(remote,s.conflict)){conflict(s,remote);return;}
    const revision=s.revision;
    if(!await a.saveCloudDraft(s.id,current))throw Error('DRAFT_SAVE_FAILED');
@@ -84,7 +84,7 @@ export function createDraftSync({read,apply,status,canRead=()=>true,delay=900,se
   }catch(error){if(valid(s,e)){s.pending=false;s.conflict=null;report(s,error?.message==='DRAFT_UNSUPPORTED'?'unsupported':'error');}}
   finally{if(valid(s,e)){s.running=false;if(s.refreshAgain){s.refreshAgain=false;refresh(s,true);}else if(s.pending&&!s.timer)schedule(s);}}
  }
- function schedule(s){if(s.timer)clearTimer(s.timer);s.timer=setTimer(()=>{s.timer=null;refresh(s,true);},delay);}
+ function schedule(s){if(!canSync(s.id))return;if(s.timer)clearTimer(s.timer);s.timer=setTimer(()=>{s.timer=null;refresh(s,true);},delay);}
  function configure(a,on){epoch++;for(const s of records.values())if(s.timer)clearTimer(s.timer);records.clear();adapter=a;enabled=!!on&&!!a?.getDraft&&!!a?.saveCloudDraft;selected=null;status('off');}
  function activate(id){
   selected=id;if(!enabled||!id){status('off');return;}
