@@ -1,5 +1,6 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {createDraftSync} from './draft-sync.mjs';
+import {createTabOwnership} from './tab-ownership.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -46,6 +47,33 @@ import {voiceShortcut,stopAndSendVoice} from './voice-shortcuts.mjs';
 const $=id=>document.getElementById(id);
 const deploymentConfig=window.__X32GRAM_APP_CONFIG__||null;
 const sessionScope=scopeFor(location.pathname);
+let browserLocks;try{browserLocks=navigator.locks}catch{}
+const tabOwnership=createTabOwnership(browserLocks,sessionScope);
+const TAB_BLOCKED='此瀏覽器的另一個分頁正在使用 x32gram 的 Telegram 連線。請先在其他分頁完成操作並關閉分頁，再重試。';
+const TAB_UNAVAILABLE='瀏覽器無法提供安全的分頁協調。為避免同時操作同一個登入工作階段，已停止 Telegram 連線。您仍可使用離線示範，或改用支援 Web Locks 的瀏覽器。';
+const TAB_DISCONNECT_FAILED='無法確認連線已中斷。請先關閉此分頁，再開啟 x32gram。';
+let tabNotice='',tabMustClose=false,pageFrozen=false;
+function renderTabNotice(){
+ const status=t(tabNotice);if($('tabOwnershipStatus').textContent!==status)$('tabOwnershipStatus').textContent=status;
+ $('retryRemembered').hidden=tabNotice!==TAB_BLOCKED;
+}
+async function ownLiveTab(){
+ if(tabMustClose||pageFrozen)return false;
+ const result=await tabOwnership.acquire();
+ tabNotice=result==='owned'?'':result==='blocked'?TAB_BLOCKED:TAB_UNAVAILABLE;
+ renderTabNotice();
+ if(pageFrozen)return false;
+ return result==='owned';
+}
+function requireTabClosure(){
+ tabMustClose=true;tabNotice=TAB_DISCONNECT_FAILED;renderTabNotice();
+}
+async function disconnectOwnedTab(a){
+ if(!a||a.demo)return true;
+ try{await a.disconnect();return true;}
+ catch{requireTabClosure();return false;}
+}
+
 let browserDB,browserCrypto;try{browserDB=window.indexedDB;browserCrypto=window.crypto}catch{}
 const rememberStore=createRememberStore(indexedSessionBackend(browserDB,sessionScope),browserCrypto,sessionScope);
 let activeRememberApp=null,rememberEpoch=0,restoring=false,hadRememberedSession=false;
@@ -65,6 +93,7 @@ for(let n=walker.nextNode();n;n=walker.nextNode()){
 for(const el of document.querySelectorAll('[aria-label],[title],[placeholder]'))for(const attr of ['aria-label','title','placeholder'])if(el.hasAttribute(attr))staticAttrs.push([el,attr,el.getAttribute(attr)]);
 function applyStaticLocale(){
  document.documentElement.lang=getLocale();document.title='x32gram · '+t('實驗版');
+ renderTabNotice();
  if(!$('typingStatus').hidden)$('typingStatus').textContent=t('有人正在輸入…');
  for(const [node,key,original] of staticTexts)if(node.isConnected)node.nodeValue=original.replace(key,()=>t(key));
  for(const [el,attr,key] of staticAttrs)if(el.isConnected)el.setAttribute(attr,t(key));
@@ -1432,7 +1461,7 @@ async function runReconcile(){
  }catch{}finally{reconcileRunning=false;if(adapter===a&&reconcileKind){clearTimeout(reconcileTimer);reconcileTimer=setTimeout(runReconcile,650);}}
 }
 function announceIncoming(){incomingCount++;clearTimeout(incomingTimer);incomingTimer=setTimeout(()=>{say('收到 {count} 則新訊息，焦點未移動',{count:incomingCount});incomingCount=0},500)}
-async function begin(a){draftSync.configure(a,false);$('cloudDraftEnabled').checked=false;adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');renderSettingsAccount();unsubscribe=a.subscribe((id,m,meta={})=>{
+async function begin(a){if(!a.demo&&!tabOwnership.isOwned())throw Error('TAB_OWNERSHIP_REQUIRED');draftSync.configure(a,false);$('cloudDraftEnabled').checked=false;adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');renderSettingsAccount();unsubscribe=a.subscribe((id,m,meta={})=>{
  if(adapter!==a)return;
  liveRevision++;
  let d=dialogs.find(d=>d.id===id)||folderScan?.rows.get(id)||(current===id?currentChat():null);
@@ -1478,8 +1507,10 @@ async function begin(a){draftSync.configure(a,false);$('cloudDraftEnabled').chec
 $('demoBtn').addEventListener('click',async()=>{if(busy)return;try{await begin(demoAdapter())}catch(e){fail(e)}});
 function ask(label,type='password'){return new Promise((resolve,reject)=>{const d=$('authDialog'),form=$('authStep'),input=$('authValue');$('authLabel').textContent=t(label);setPasswordVisibility(input,$('showAuthPassword'),false,type==='password');input.type=type;input.value='';let finished=false;function cleanup(){form.removeEventListener('submit',submit);d.removeEventListener('cancel',cancel);$('cancelAuth').removeEventListener('click',cancel);input.value='';setPasswordVisibility(input,$('showAuthPassword'),false,false);if(d.open)d.close()}function submit(e){e.preventDefault();if(finished)return;finished=true;const val=input.value;cleanup();resolve(val)}function cancel(e){e.preventDefault();if(finished)return;finished=true;cleanup();reject(Error('AUTH_USER_CANCEL'))}form.addEventListener('submit',submit);d.addEventListener('cancel',cancel);$('cancelAuth').addEventListener('click',cancel);d.showModal();input.focus()})}
 function setLoginBusy(value){
- $('loginBtn').disabled=value;$('demoBtn').disabled=value;
- $('rememberLogin').disabled=value&&!restoring;
+ const blocked=tabMustClose||tabNotice===TAB_UNAVAILABLE;
+ $('loginBtn').disabled=value||blocked;$('demoBtn').disabled=value;
+ $('rememberLogin').disabled=(value&&!restoring)||blocked;
+ $('retryRemembered').disabled=value||blocked;
 }
 function resetClientUi(){
  draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
@@ -1488,11 +1519,15 @@ function resetClientUi(){
  settingsUi.close({returnFocus:false});stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';clearAttachments();$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
+ // Another tab may own the shared remembered database; do not erase it
+ // unless this document has atomically acquired ownership.
+ if(!tabOwnership.isOwned())return false;
  ++rememberEpoch;
  try{await rememberStore.clear();hadRememberedSession=false;return true}
  catch{error('無法確認本機登入資料已移除。請清除本網站資料，並在 Telegram 的裝置設定撤銷工作階段。');return false}
 }
 async function saveRemembered(a){
+ if(!tabOwnership.isOwned())return false;
  const epoch=++rememberEpoch;
  try{
   await rememberStore.save(activeRememberApp,a.sessionSnapshot(),true);
@@ -1518,7 +1553,7 @@ $('rememberSession').addEventListener('change',async()=>{
  }finally{box.disabled=false}
 });
 $('login').addEventListener('submit',async e=>{
- e.preventDefault();if(busy)return;
+ e.preventDefault();if(busy||adapter||tabMustClose)return;
  const manual=!!($('apiId').value.trim()||$('apiHash').value.trim())||!deploymentConfig;
  const credentials={apiId:manual?Number($('apiId').value):deploymentConfig.apiId,apiHash:manual?$('apiHash').value.trim():deploymentConfig.apiHash,phone:normalizePhone($('phone').value,country.value)};
  clearFieldErrors('apiId','apiHash','phone');error('');const invalid=[];
@@ -1527,39 +1562,57 @@ $('login').addEventListener('submit',async e=>{
  if(!credentials.phone){fieldError('phone','請確認所選國家及電話號碼，或輸入完整國際號碼。');invalid.push('phone')}
  if(invalid.length){say('登入表單有 {count} 個欄位需要修正。',{count:invalid.length});$(invalid[0]).focus();return}
  const optIn=$('rememberLogin').checked;
- busy=true;setLoginBusy(true);say('開始與 Telegram 連線…');
+ busy=true;setLoginBusy(true);
+ let connected=null,failed=false;
  try{
+  if(!await ownLiveTab())return;
+  say('開始與 Telegram 連線…');
   const {connectTelegram}=await import('./telegram.js');
-  const a=await connectTelegram({...credentials,langCode:LANGUAGES.find(x=>x.code===getLocale())?.telegramCode||'en'},ask,()=>error('Telegram 拒絕登入或驗證失敗'));
-  activeRememberApp=appDescriptor(credentials,manual);restoreLogin();await begin(a);
-  if(optIn)await saveRemembered(a);
-  else if(hadRememberedSession)await forgetRemembered();
+  connected=await connectTelegram({...credentials,langCode:LANGUAGES.find(x=>x.code===getLocale())?.telegramCode||'en'},ask,()=>error('Telegram 拒絕登入或驗證失敗'));
+  activeRememberApp=appDescriptor(credentials,manual);restoreLogin();await begin(connected);
+  if(optIn)await saveRemembered(connected);
+  else await forgetRemembered();
  }catch(e){
-  if(adapter){try{await adapter.logout()}catch{}resetClientUi()}
-  fail(e);$('loginBtn').disabled=false;$('loginBtn').focus();
- }finally{credentials.apiHash=credentials.phone='';busy=false;setLoginBusy(false)}
+  if(e?.message==='TAB_SESSION_DISCONNECT_FAILED')requireTabClosure();
+  if(connected){
+   try{await connected.logout()}catch{await disconnectOwnedTab(connected)}
+   if(adapter===connected)resetClientUi();
+  }
+  fail(e);failed=true;
+ }finally{
+  if(!adapter&&!tabMustClose&&!pageFrozen)await tabOwnership.release();
+  credentials.apiHash=credentials.phone='';busy=false;setLoginBusy(false);
+  if(tabMustClose||tabNotice===TAB_UNAVAILABLE)$('demoBtn').focus();else if(failed||tabNotice===TAB_BLOCKED)$('loginBtn').focus();
+ }
 });
-async function resumeRemembered(){
- if(busy)return;
+async function resumeRemembered(interactive=false){
+ if(busy||adapter||tabMustClose)return;
  busy=true;restoring=true;setLoginBusy(true);
  let connected=null,record=null,credentials=null;
  const epoch=++rememberEpoch;
  try{
+  // Acquire BEFORE reading even a remembered record (read may clear an
+  // invalid envelope). A losing tab performs no Telegram or storage action.
+  if(!await ownLiveTab())return;
   record=await rememberStore.read();
-  if(!record||epoch!==rememberEpoch)return;
+  if(!record||epoch!==rememberEpoch){
+   if(interactive){say('沒有可恢復的自動登入資料。請手動登入。');$('loginBtn').disabled=false;$('loginBtn').focus();}
+   return;
+  }
   hadRememberedSession=true;$('rememberLogin').checked=true;
   credentials=restoreCredentials(record,deploymentConfig);
   if(!credentials)throw Error('SESSION_APP_CHANGED');
   say('正在恢復登入…');
   const {connectTelegram}=await import('./telegram.js');
   connected=await connectTelegram({...credentials,langCode:LANGUAGES.find(x=>x.code===getLocale())?.telegramCode||'en'},undefined,undefined);
-  if(epoch!==rememberEpoch){await connected.disconnect();return;}
+  if(epoch!==rememberEpoch){await disconnectOwnedTab(connected);return;}
   activeRememberApp=appDescriptor(credentials,record.appMode==='custom');
   restoreLogin();$('rememberSession').checked=true;await begin(connected);
   say('已恢復登入');
  }catch(e){
-  if(connected){try{await connected.disconnect()}catch{}if(adapter===connected)resetClientUi()}
-  if(epoch===rememberEpoch&&record){
+  if(e?.message==='TAB_SESSION_DISCONNECT_FAILED')requireTabClosure();
+  if(connected){await disconnectOwnedTab(connected);if(adapter===connected)resetClientUi()}
+  if(!tabMustClose&&epoch===rememberEpoch&&record){
    $('rememberLogin').checked=false;
    if(await forgetRemembered())say('自動登入失敗，已移除本機登入資料。請重新登入，或在 Telegram 的裝置設定撤銷舊工作階段。');
   }else if(e?.message==='SESSION_STORAGE_INVALID')say('自動登入失敗，已移除本機登入資料。請重新登入，或在 Telegram 的裝置設定撤銷舊工作階段。');
@@ -1567,9 +1620,16 @@ async function resumeRemembered(){
  }finally{
   if(credentials){credentials.apiHash='';credentials.session=''}
   if(record){record.session='';if(record.apiHash)record.apiHash=''}
+  if(!adapter&&!tabMustClose&&!pageFrozen)await tabOwnership.release();
   busy=false;restoring=false;setLoginBusy(false);
+  if(interactive&&tabMustClose)$('demoBtn').focus();
+  else if(interactive&&tabNotice===TAB_BLOCKED)$('retryRemembered').focus();
+  else if(interactive&&!adapter){
+   if(tabNotice===TAB_UNAVAILABLE)$('demoBtn').focus();else $('loginBtn').focus();
+  }
  }
 }
+$('retryRemembered').addEventListener('click',()=>resumeRemembered(true));
 $('logout').addEventListener('click',async()=>{
  if(busy||!adapter)return;
  cancelVoiceCapture();const a=adapter;
@@ -1578,8 +1638,10 @@ $('logout').addEventListener('click',async()=>{
  let localCleared=true,remoteCleared=true;
  try{
   if(!a.demo&&(hadRememberedSession||$('rememberSession').checked||$('rememberSession').disabled))localCleared=await forgetRemembered();
-  try{await a.logout()}catch{remoteCleared=false}
+  try{await a.logout()}catch{remoteCleared=false;await disconnectOwnedTab(a)}
   resetClientUi();
+  if(!a.demo&&!tabMustClose)await tabOwnership.release();
+  setLoginBusy(false);
   if(!remoteCleared)say('遠端登出失敗：請在 Telegram 的裝置設定撤銷該工作階段。');
   else say('已離開');
   if(!localCleared)error('無法確認本機登入資料已移除。請清除本網站資料，並在 Telegram 的裝置設定撤銷工作階段。');
@@ -1600,6 +1662,19 @@ for(const dialog of document.querySelectorAll('dialog')){
   else if(!e.shiftKey&&active===last){e.preventDefault();first.focus();}
  });
 }
+
+// A cached document must never resume the old connection after the browser
+// may have changed its lock ownership. Ordinary navigation destroys the
+// document and releases the lock automatically; a BFCache restore reloads.
+window.addEventListener('pagehide',e=>{
+ if(!e.persisted||adapter?.demo||(!adapter&&!busy&&!tabOwnership.isOwned()))return;
+ pageFrozen=true;const a=adapter;
+ if(!a||a.demo)return;
+ busy=true;$('app').inert=true;generation++;unsubscribe?.();unsubscribe=null;
+ callUi.detach();sounds.stop();browserNotifications.dismiss();
+ void disconnectOwnedTab(a).then(ok=>{if(ok)void tabOwnership.release();});
+});
+window.addEventListener('pageshow',e=>{if(e.persisted&&pageFrozen)location.reload()});
 
 // Check releases only before any session or demo starts. Never reload a live
 // conversation, transfer, voice recording or call. This does not touch the

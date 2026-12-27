@@ -53,7 +53,7 @@ export async function connectTelegram(credentials,ask,onAuthError) {
     const me=await client.getMe();
     if(!me?.id)throw Error('SESSION_NOT_AUTHORIZED');
     return await connectedAdapter(client,me);
-  } catch(e) {await client.disconnect().catch(()=>{});throw e;}
+  } catch(e) {try{await client.disconnect();}catch{throw Error('TAB_SESSION_DISCONNECT_FAILED');}throw e;}
 }
 async function connectedAdapter(client,me){
   const uploadLimit=accountUploadBytes(await client._getAppConfig(),!!me?.premium);
@@ -137,7 +137,7 @@ async function connectedAdapter(client,me){
     }
     return await client.invoke(apiDraft(Api,input,draft))===true;
    },
-   sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},
+   sessionSnapshot:()=>client.session.save(),disconnect:async()=>{try{await calls.destroy();}finally{await client.disconnect();}},
    langpack:async(langCode,keys)=>{
     if(!Array.isArray(keys)||!keys.length)return [];
     for(const langPack of ['webk','web']){

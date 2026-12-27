@@ -20,6 +20,7 @@
 <section id="realLogin" aria-labelledby="realLoginTitle">
 <h3 id="realLoginTitle">登入 Telegram（實驗）</h3>
 <p id="appConfigStatus"></p>
+<p id="tabOwnershipStatus" role="status"></p><button id="retryRemembered" type="button" hidden aria-describedby="tabOwnershipStatus">重試自動登入</button>
 <form id="login" autocomplete="off" novalidate>
 <label for="countrySearch">搜尋國家或國碼（選填）</label><input id="countrySearch" type="search" autocomplete="off" aria-controls="country" aria-describedby="countrySearchHint"><p id="countrySearchHint" class="hint">輸入名稱或國碼，再按向下鍵或 Tab 選擇國家。</p><p id="countrySearchStatus" role="status"></p><label for="country">國家</label><select id="country" required autocomplete="country" aria-describedby="countryHint"></select>
 <p id="countryHint" class="hint">選擇電話號碼所屬的國家。</p>
