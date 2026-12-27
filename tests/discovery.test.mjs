@@ -44,7 +44,7 @@ test('peer discovery resolves exact username, uses no contact mutation, and igno
  assert.equal(f.map.has('2'),false);
  assert.deepEqual((await f.adapter.findPeers('user')).rows.map(d=>d.id),['1','2']);
  assert.equal(f.map.has('3'),false);
- assert.deepEqual(f.requests.map(r=>r.className),['contacts.ResolveUsername','contacts.Search','contacts.GetSponsoredPeers']);
+ assert.deepEqual(f.requests.map(r=>r.className),['contacts.ResolveUsername','contacts.GetSponsoredPeers','contacts.Search','contacts.GetSponsoredPeers']);
 });
 test('contact browsing caches one capped snapshot across pages and shares exact peer actions',async()=>{
  const f=fixture(req=>{assert.equal(req.className,'contacts.GetContacts');return {users:Array.from({length:31},(_,i)=>user(i+1))}});
@@ -73,9 +73,10 @@ test('offline demo supports global search, unknown chat and shared file/link bro
 });
 test('sponsored peers sit between own and other results, and never stop a search',async()=>{
  const ad=new Api.SponsoredPeer({randomId:Buffer.from([1]),peer:peer(2),sponsorInfo:'Info'});let sponsored=()=>({peers:[ad],users:[user(2)],chats:[]});
- const f=fixture(req=>req.className==='contacts.GetSponsoredPeers'?sponsored():{myResults:[peer(1)],results:[peer(2),peer(3)],users:[user(1),user(2),user(3)],chats:[]});
+ const f=fixture(req=>req.className==='contacts.GetSponsoredPeers'?sponsored():req.className==='contacts.ResolveUsername'?{peer:peer(1),users:[user(1)],chats:[]}:{myResults:[peer(1)],results:[peer(2),peer(3)],users:[user(1),user(2),user(3)],chats:[]});
  const {rows}=await f.adapter.findPeers('user');
  assert.deepEqual(rows.map(d=>[d.id,d.sponsored]),[['1',undefined],['2',ad],['3',undefined]]);
+ assert.deepEqual((await f.adapter.findPeers('@example')).rows.map(d=>[d.id,d.sponsored]),[['1',undefined],['2',ad]]);
  sponsored=()=>{throw Error('offline')};
  assert.deepEqual((await f.adapter.findPeers('user')).rows.map(d=>[d.id,d.sponsored]),[['1',undefined],['2',undefined],['3',undefined]]);
 });
