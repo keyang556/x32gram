@@ -1,6 +1,7 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {sponsorLink} from './sponsor-link.mjs';
 import {sponsorViewWatch} from './sponsor-view.mjs';
+import {createSponsorReportUI,sponsorInfo,sponsorTitle} from './sponsor-ui.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
 import {createForumUI} from './forum-ui.mjs';
@@ -192,7 +193,7 @@ function updateAppConfigStatus(){ $('appConfigStatus').textContent=t(deploymentC
 restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
 let composerEntities=[],formatText='',editBaseText=null,editBaseEntities=[],composerComposing=false;
-let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
+let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null, sponsorPictures=[];
 let editKeepsSpoiler=false;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
 let typingTimer=null,typingChat=null;
@@ -339,11 +340,13 @@ for(const [mode,id,normalize] of [['buffer','bufferExportLimit',normalizeBufferE
  control.addEventListener('change',()=>{exportPrefs[mode]=normalize(control.value);writePreference(id,exportPrefs[mode]);say('設定已儲存');});
 }
 $('streamExportLimit').disabled=!supportsExportStream();
-const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:async a=>{
+async function refreshSponsors(a=adapter){
  if(a!==adapter||!current||currentChat()?.type!=='channel'||$('conversationControls').hidden)return;
  try{await loadSponsors(current,generation,{preserve:true});}
  catch{say('目前頻道贊助訊息無法重新整理，請重新開啟頻道。');}
-}});
+}
+const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:refreshSponsors});
+const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>void refreshSponsors(),focusFallback:()=>{if(current)focusHistory()}});
 const settingsUi=createSettingsUI({$,onNavigate:page=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
@@ -1027,17 +1030,33 @@ async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
+async function addSponsorPicture(a,img,media,width){
+ const pictures=sponsorPictures;
+ try{
+  const blob=await a.sponsorPicture(media,width);if(!blob||pictures!==sponsorPictures)return;
+  pictures.push(img.src=URL.createObjectURL(blob));img.hidden=false;
+ }catch{} // The text is complete without it.
+}
+function clearSponsors(){
+ sponsorObserver?.disconnect();for(const url of sponsorPictures)URL.revokeObjectURL(url);sponsorPictures=[];
+ $('sponsors').replaceChildren();$('sponsors').hidden=true;
+}
 async function loadSponsors(id,gen,{preserve=false}={}){
  const a=adapter;
- const clear=()=>{sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;};
- if(!preserve)clear();
+ if(!preserve)clearSponsors();
  if(!a?.sponsors||currentChat()?.type!=='channel')return;
  const ads=await a.sponsors(id);
  if(gen!==generation||a!==adapter||id!==current)return;
- if(preserve)clear();
+ if(preserve){
+  const focused=$('sponsors').contains(document.activeElement);clearSponsors();if(focused)focusHistory();
+ }
  sponsorObserver=sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')}));
- $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section'),[start,end]=sponsorObserver.marks(ad);const h=document.createElement('strong');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(start,h,p,end);
+ $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section'),[start,end]=sponsorObserver.marks(ad);const h=document.createElement('strong');h.textContent=sponsorTitle(t,ad,ad.title);const p=document.createElement('p');p.textContent=ad.message;card.append(start,h,p,end);
+  for(const [media,width,alt] of [[ad.photo,160,''],[ad.media,800,ad.media?.document?'贊助影片的靜態畫面':'贊助訊息的圖片']])if(media&&a.sponsorPicture){
+   const img=document.createElement('img');img.alt=alt&&t(alt);img.className=alt?'sponsorMedia':'sponsorPhoto';img.hidden=true;card.append(img);void addSponsorPicture(a,img,media,width);
+  }
   card.append(...sponsorLink(t,ad,{review:showLinkReview,onClick:()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})}}));
+  card.append(...sponsorInfo(t,ad));if(ad.canReport)card.append(sponsorReport.button(ad));
   $('sponsors').append(card)});
 }
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
@@ -1744,7 +1763,7 @@ function resetClientUi(){
  pendingSends.clear();renderPendingSend();
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
- settingsUi.close({returnFocus:false});forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ settingsUi.close({returnFocus:false});sponsorReport.close();forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;clearSponsors();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  // Another tab may own the shared remembered database; do not erase it

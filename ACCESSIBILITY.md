@@ -244,3 +244,9 @@ Final integrated Chromium 158 synthetic demo: composer editing/cancel/save and m
 Sponsored links outside Telegram's own hosts use the confirmation dialog for links in messages: Cancel has focus first, the actual address is shown, and closing returns focus to the link. Telegram's hosts open directly.
 
 Verification: unit tests cover asking, direct opening, the middle button and one report per opening. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium: Enter, Escape and confirming. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.
+
+## Sponsored message details and reporting (2026-12-26)
+
+Sponsor info is a native details element. Pictures have a text alternative; the small profile picture is decorative. Reporting is a native modal dialog: focus moves to Telegram's question, answers are native buttons, and results and errors are announced inside the dialog. Closing returns focus to the Report button, or to the messages when hiding ads removed it, also when that happens after the dialog was closed.
+
+Verification: unit tests and production build passed. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium at 1280 and 390 pixels. Axe-core WCAG 2.0/2.1/2.2 AA-tagged checks found zero violations in the channel and the report dialog. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.
