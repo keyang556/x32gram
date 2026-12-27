@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Api} from 'teleproto';
+import {videoRows,VIDEO_MAX_BYTES} from '../src/video-player.mjs';
 import {sponsorRows} from '../src/sponsor-ui.mjs';
-import {createSponsoredMessages,pictureSize,SPONSOR_CACHE_MS} from '../src/sponsored-messages.mjs';
+import {createSponsoredMessages,pictureSize,sponsorVideo,SPONSOR_CACHE_MS} from '../src/sponsored-messages.mjs';
 const fixture=(answer=()=>({messages:[{randomId:Buffer.from([1])}]}))=>{
  const sent=[],clock={now:0};
  const client={invoke:async r=>{assert.ok(r.getBytes().length);sent.push(r);return answer(r);}};
@@ -51,6 +52,16 @@ test('only the chosen picture size is downloaded, for photos and video previews'
  assert.equal(await api.sponsorPicture({document:{id:4}},800),null);
  assert.deepEqual(asked,[[1,'m'],[2,'m'],[3,'m']]);
 });
+test('sponsored videos: size limit, sound, download and click flags',async()=>{
+ const ad=(size,attributes=[{className:'DocumentAttributeVideo'}],mimeType='video/mp4')=>({randomId:Buffer.from([1]),media:{document:{size:BigInt(size),attributes,mimeType}}});
+ assert.deepEqual(sponsorVideo(ad(9)),{sound:true});assert.deepEqual(sponsorVideo(ad(9,[{className:'DocumentAttributeVideo',nosound:true}])),{sound:false});
+ assert.deepEqual(sponsorVideo(ad(9,[{className:'DocumentAttributeVideo'},{className:'DocumentAttributeAnimated'}])),{sound:false});
+ for(const other of [ad(VIDEO_MAX_BYTES+1),ad(0),ad(9,[]),ad(9,undefined,'text/html'),{media:{photo:{}}},{}])assert.equal(sponsorVideo(other),null);
+ const f=fixture(()=>true);await f.api.clickSponsor(ad(9));await f.api.clickSponsor(ad(9),{media:true});await f.api.clickSponsor(ad(9),{fullscreen:true});
+ assert.deepEqual(f.sent.map(r=>[!!r.media,!!r.fullscreen]),[[false,false],[true,false],[false,true]]);
+ const seen=[],api=createSponsoredMessages({client:{downloadMedia:async(source,{progressCallback})=>{progressCallback(1n,4n);return new Uint8Array(3);}},Api,peer:()=>null});
+ const blob=await api.sponsorVideo(ad(3),undefined,v=>seen.push(v));assert.deepEqual([blob.size,blob.type,seen],[3,'video/mp4',[.25]]);
+});
 test('sponsored message texts have all six languages',()=>{
- for(const row of sponsorRows.split('\n'))assert.equal(row.split('|').filter(Boolean).length,6,row);
+ for(const row of [...sponsorRows.split('\n'),...videoRows.split('\n')])assert.equal(row.split('|').filter(Boolean).length,6,row);
 });

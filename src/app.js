@@ -1,6 +1,8 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {sponsorLink} from './sponsor-link.mjs';
 import {sponsorViewWatch} from './sponsor-view.mjs';
+import {sponsorVideo} from './sponsored-messages.mjs';
+import {createVideoPlayer} from './video-player.mjs';
 import {createSponsorReportUI,sponsorInfo,sponsorTitle} from './sponsor-ui.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
@@ -507,7 +509,7 @@ $('attachment').addEventListener('change',()=>{
 $('removeAttachment').addEventListener('click',()=>{if(busy)return;clearAttachments();clearFieldErrors('attachment');refreshVoiceControls();$('attachment').focus()});
 
 const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
- onPhase:phase=>{setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
+ onPhase:phase=>{if(!['idle','ended','error'].includes(phase))videoPlayer.close();setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
  shouldRing:()=>!['recording','requesting'].includes(voiceRecorder.getPhase()),
  notifyIncoming:(stillIncoming,video)=>{
   if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t(video?'收到 Telegram 視訊來電。':'收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
@@ -1032,12 +1034,26 @@ async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
+const videoPlayer=createVideoPlayer({$,t});
 async function addSponsorPicture(a,img,media,width){
  const pictures=sponsorPictures;
  try{
   const blob=await a.sponsorPicture(media,width);if(!blob||pictures!==sponsorPictures)return;
   pictures.push(img.src=URL.createObjectURL(blob));img.hidden=false;
  }catch{} // The text is complete without it.
+}
+function adLink(a,ad,clicked){
+ return sponsorLink(t,ad,{review:showLinkReview,onClick:()=>{videoPlayer.pause();if(a===adapter)a.clickSponsor(ad,clicked).catch(()=>{});}});
+}
+function sponsorVideoButton(a,ad){
+ const video=a.sponsorVideo&&sponsorVideo(ad);if(!video)return [];
+ const b=button('播放贊助影片',()=>{
+  if(a!==adapter||voiceCaptureActive()||voiceCallActive)return;
+  // Telegram counts opening a video with sound as a click on the media.
+  if(video.sound)a.clickSponsor(ad,{media:true}).catch(()=>{});
+  stopVoicePlayback();void videoPlayer.open({name:sponsorTitle(t,ad,ad.title),opener:b,nodes:adLink(a,ad,{fullscreen:true}),load:(signal,progress)=>a.sponsorVideo(ad,signal,progress)});
+ });
+ b.setAttribute('aria-haspopup','dialog');return [b];
 }
 function clearSponsors(){
  sponsorObserver?.disconnect();for(const url of sponsorPictures)URL.revokeObjectURL(url);sponsorPictures=[];
@@ -1063,8 +1079,7 @@ async function loadSponsors(id,gen,{preserve=false}={}){
   for(const [media,width,alt] of [[ad.photo,160,''],[ad.media,800,ad.media?.document?'贊助影片的靜態畫面':'贊助訊息的圖片']])if(media&&a.sponsorPicture){
    const img=document.createElement('img');img.alt=alt&&t(alt);img.className=alt?'sponsorMedia':'sponsorPhoto';img.hidden=true;card.append(img);void addSponsorPicture(a,img,media,width);
   }
-  card.append(...sponsorLink(t,ad,{review:showLinkReview,onClick:()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})}}));
-  card.append(...sponsorInfo(t,ad));if(ad.canReport)card.append(sponsorReport.button(ad));
+  card.append(...sponsorVideoButton(a,ad),...adLink(a,ad),...sponsorInfo(t,ad));if(ad.canReport)card.append(sponsorReport.button(ad));
   $('sponsors').append(card)});
 }
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
@@ -1292,7 +1307,7 @@ async function playVoiceMessage(m,opener){
 $('closeVoicePlayback').addEventListener('click',stopVoicePlayback);
 let linkReviewOpener=null;
 function showLinkReview(link,opener){
- const review=reviewMessageLink(link),d=$('linkReviewDialog');if(!review||d.open||document.querySelector('dialog[open]'))return;
+ const review=reviewMessageLink(link),d=$('linkReviewDialog');if(!review||d.open||document.querySelector('dialog[open]:not(#videoDialog)'))return;
  linkReviewOpener=opener;
  $('linkReviewLabel').textContent=review.label;$('linkReviewHost').textContent=review.host;$('linkReviewUrl').textContent=review.url;
  $('linkReviewWarnings').replaceChildren(...review.warnings.map(key=>{const li=document.createElement('li');li.textContent=t(key);return li}));
@@ -1771,7 +1786,7 @@ function resetClientUi(){
  pendingSends.clear();renderPendingSend();
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
- settingsUi.close({returnFocus:false});sponsorReport.close();forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;clearSponsors();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ settingsUi.close({returnFocus:false});sponsorReport.close();videoPlayer.close();forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;clearSponsors();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  // Another tab may own the shared remembered database; do not erase it
@@ -1911,7 +1926,8 @@ for(const dialog of document.querySelectorAll('dialog')){
  dialog.addEventListener('keydown',e=>{
   if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey||!dialog.open||e.isComposing)return;
   const stops=[...dialog.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length);
-  if(!stops.length)return;
+  // Its own controls are inside the player, and only the browser can move between them.
+  if(!stops.length||document.activeElement?.tagName==='VIDEO')return;
   const first=stops[0],last=stops.at(-1),active=document.activeElement;
   if(e.shiftKey&&(active===first||!stops.includes(active))){e.preventDefault();last.focus();}
   else if(!e.shiftKey&&active===last){e.preventDefault();first.focus();}

@@ -1,4 +1,5 @@
 import {Buffer} from 'buffer';
+import {VIDEO_MAX_BYTES} from './video-player.mjs';
 // https://core.telegram.org/api/sponsored-messages
 export const SPONSOR_CACHE_MS=5*60*1000;
 export function createSponsoredMessages({client,Api,peer,now=Date.now}){
@@ -22,7 +23,7 @@ export function createSponsoredMessages({client,Api,peer,now=Date.now}){
    viewed.add(ad);
    try{await client.invoke(new Api.messages.ViewSponsoredMessage({randomId:ad.randomId}));}catch(e){viewed.delete(ad);throw e;}
   },
-  clickSponsor:async ad=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId})),
+  clickSponsor:async(ad,{media=false,fullscreen=false}={})=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId,media,fullscreen})),
   // The first call has no option; Telegram answers with the choices.
   reportSponsor:async(ad,option=Buffer.alloc(0))=>{
    const result=sponsorReportResult(await client.invoke(new Api.messages.ReportSponsoredMessage({randomId:ad.randomId,option})));
@@ -35,6 +36,11 @@ export function createSponsoredMessages({client,Api,peer,now=Date.now}){
    if(!thumb)return null;
    const bytes=await client.downloadMedia(source,{thumb});
    return bytes?.length&&typeof bytes!=='string'?new Blob([bytes],{type:'image/jpeg'}):null;
+  },
+  sponsorVideo:async(ad,signal,progress)=>{
+   const video=ad.media.document;
+   const bytes=await client.downloadMedia(video,{signal,progressCallback:(done,total)=>progress(Number(done)/Number(total||1))});
+   return new Blob([bytes],{type:video.mimeType});
   }
  };
 }
@@ -44,6 +50,12 @@ export function sponsorReportResult(result){
  if(result?.className===REPORT+'AdsHidden')return {done:'hidden'};
  if(result?.className===REPORT+'Reported')return {done:'reported'};
  throw Error('SPONSOR_REPORT_UNCONFIRMED');
+}
+// A sponsored video that can be played here, and whether it has sound.
+export function sponsorVideo(ad){
+ const document=ad.media?.document,video=document?.attributes?.find(a=>a.className==='DocumentAttributeVideo');
+ if(!video||!/^video\//.test(document.mimeType)||!(Number(document.size)>0&&Number(document.size)<=VIDEO_MAX_BYTES))return null;
+ return {sound:!video.nosound&&!document.attributes.some(a=>a.className==='DocumentAttributeAnimated')};
 }
 // The largest still picture up to this width, or the smallest one there is.
 export function pictureSize(sizes,width){
