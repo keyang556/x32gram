@@ -12,7 +12,7 @@ export function draftEntities(text,rows=[]){
   }
   if(e.className==='MessageEntityBlockquote'&&e.collapsed)o.collapsed=true;
   return o;
- });
+ }).sort((a,b)=>a.offset-b.offset||b.length-a.length);
 }
 export function normalizeDraft(d){
  if(d==null||d.className==='DraftMessageEmpty')return {text:'',replyTo:null,entities:[]};
@@ -43,8 +43,8 @@ export function createDraftSync({read,apply,status,canRead=()=>true,delay=900,se
  const report=(s,kind)=>{s.kind=kind;if(s.id===selected)status(kind);};
  function local(s){return s.id===selected?draftValue(read()):s.local;}
  function adopt(s,d){
+  if(s.id===selected&&!equalDraft(draftValue(read()),d)&&apply(d)===false){s.pending=false;s.conflict=null;report(s,'unsupported');return;}
   s.baseline=d;s.local=d;s.pending=false;s.conflict=null;
-  if(s.id===selected&&!equalDraft(draftValue(read()),d))apply(d);
   report(s,'ready');
  }
  function conflict(s,d){s.conflict=d;s.pending=false;report(s,'conflict');}

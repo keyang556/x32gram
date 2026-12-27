@@ -7,7 +7,7 @@ This is a test plan, not a validated claim of parity.
 4. On desktop, ordinary message headings are level 4; the unread divider is level 3, while rich-message headings preserve the author’s levels. H/4 finds ordinary message headings. Roving Tab stops include the selected row and independently focusable actions (download before message options); on mobile use one primary message focus target plus independent actions. Shift+F10 and context menu key should open the actions of the focused message; Esc restores; reply focuses composer. Test Enter, ordinary arrow keys and IME composition (no accidental send), Ctrl+Enter.
 5. Test incoming/edited/deleted updates with focus in old message, input or another dialogue. Older page/load and new message must not unexpectedly move focus. Confirm read states and no false announcements.
 6. Test 2FA, logout, actual direct WebSocket login on test accounts only, attachment transfer reporting, protected content, and real channel ads. Verify every network destination. Do not publish a public login page before real account and security review.
-7. Visible focus, 200/400% zoom, high contrast, touch targets, readable mobile layout, no horizontal clipping; test native dialogs and focus restoration. 
+7. Visible focus, 200/400% zoom, high contrast, touch targets, readable mobile layout, no horizontal clipping; test native dialogs and focus restoration.
 
 ## Alpha 2 review — 2026-12-24
 
@@ -194,7 +194,7 @@ Verification: unit tests and production build passed. The offline demo was opera
 
 ## Optional cloud draft sync review
 
-Applied the Community-Access/accessibility-agents accessibility-lead decision matrix, forms and live-region guidance at a538edc9edfb98cdd8bae96d6b79542874b478f7. Native default-off checkbox has associated visible privacy instructions. Conflicts use text-only live status and two native buttons, leaving typing focus undisturbed until explicit choice. Error state keeps local text and provides a retry; unsupported remote drafts fail closed. The setting is session-only and inaccessible during offline demo; tests use synthetic controller/Telegram TL values, no live Telegram account. Actual screen-reader announcements and cross-device conflict behavior remain unverified. 
+Applied the Community-Access/accessibility-agents accessibility-lead decision matrix, forms and live-region guidance at a538edc9edfb98cdd8bae96d6b79542874b478f7. Native default-off checkbox has associated visible privacy instructions. Conflicts use text-only live status and two native buttons, leaving typing focus undisturbed until explicit choice. Error state keeps local text and provides a retry; unsupported remote drafts fail closed. The setting is session-only and inaccessible during offline demo; tests use synthetic controller/Telegram TL values, no live Telegram account. Actual screen-reader announcements and cross-device conflict behavior remain unverified.
 
 ## Alpha 26 tab ownership review
 

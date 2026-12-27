@@ -896,7 +896,7 @@ function restoreDraft(){
  editId=d.id;editKeepsSpoiler=d.keepSpoiler;editBaseText=d.baseText;editBaseEntities=d.baseEntities;replyTo=null;replyTarget=null;replaceComposerText(d.text,d.entities);showComposerState();
 }
 function resetComposerState(){
- replyTo=null;replyTarget=null;editId=null;editKeepsSpoiler=false;editBaseText=null;editBaseEntities=[];parkedAttachments=null;replaceComposerText('');showComposerState();
+ composerComposing=false;replyTo=null;replyTarget=null;editId=null;editKeepsSpoiler=false;editBaseText=null;editBaseEntities=[];parkedAttachments=null;replaceComposerText('');showComposerState();
 }
 function finishEdit(){
  if(!editId)return;drafts.removeEdit(current);editId=null;editKeepsSpoiler=false;editBaseText=null;editBaseEntities=[];
@@ -1780,7 +1780,7 @@ window.addEventListener('pagehide',e=>{
  callUi.detach();sounds.stop();browserNotifications.dismiss();
  // Invalidate queued UI callbacks before releasing the live ownership.
  // The restored document is always reloaded, never reconnected.
- adapter=null;clearTimeout(readTimer);queuedRead=null;clearTimeout(reconcileTimer);reconcileKind=null;
+ draftSync.configure(null,false);adapter=null;clearTimeout(readTimer);queuedRead=null;clearTimeout(reconcileTimer);reconcileKind=null;
  void disconnectOwnedTab(a).then(ok=>{if(ok)void tabOwnership.release();});
 });
 window.addEventListener('pageshow',e=>{if(e.persisted&&pageFrozen)location.reload()});

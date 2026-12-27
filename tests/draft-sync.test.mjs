@@ -59,3 +59,13 @@ test('disabling stops queued writes; busy composer defers remote read',async()=>
  await new Promise(r=>setTimeout(r,15));assert.equal(f.value().text,'new');
  f.setLocal('will not upload');f.sync.changed();f.sync.configure(null,false);await tick();assert.equal(f.writes.length,0);
 });
+test('a rejected composer adoption does not mark the remote draft synchronized or overwrite it',async()=>{
+ let value=d(''),writes=0,statuses=[];
+ const server=d('remote with unsupported formatting');
+ const a={getDraft:async()=>server,saveCloudDraft:async()=>{writes++;return true;}};
+ const sync=createDraftSync({read:()=>value,apply:()=>false,status:s=>statuses.push(s),delay:1});
+ sync.configure(a,true);sync.activate('1');await tick();
+ assert.equal(statuses.at(-1),'unsupported');
+ value=d('local');sync.changed();await new Promise(r=>setTimeout(r,10));assert.equal(writes,0);
+ sync.configure(null,false);
+});
