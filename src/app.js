@@ -2,8 +2,8 @@ import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {sponsorLink} from './sponsor-link.mjs';
 import {sponsorViewWatch} from './sponsor-view.mjs';
 import {sponsorVideo} from './sponsored-messages.mjs';
-import {createVideoPlayer} from './video-player.mjs';
-import {createSponsorReportUI,sponsorInfo,sponsorTitle} from './sponsor-ui.mjs';
+import {createVideoPlayer,VIDEO_MAX_BYTES} from './video-player.mjs';
+import {createSponsorReportUI,sponsorInfo,sponsorText,sponsorTitle} from './sponsor-ui.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
 import {createForumUI} from './forum-ui.mjs';
@@ -350,7 +350,7 @@ async function refreshSponsors(a=adapter){
  catch{say('目前頻道贊助訊息無法重新整理，請重新開啟頻道。');}
 }
 const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:refreshSponsors});
-const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>{discoveryUI.removeSponsored();void refreshSponsors()},focusFallback:()=>{if($('discoveryDialog').open)$('discoveryResultsTitle').focus();else if(current)focusHistory()}});
+const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>{videoPlayer.stopAds();discoveryUI.removeSponsored();void refreshSponsors()},focusFallback:()=>{if($('videoDialog').open)$('videoTitle').focus();else if($('discoveryDialog').open)$('discoveryResultsTitle').focus();else if(current)focusHistory()}});
 const settingsUi=createSettingsUI({$,onNavigate:page=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
@@ -718,6 +718,11 @@ function renderHistory({focus=false}={}){
    if(!voicePlay){voicePlay=button('播放語音訊息',()=>{const message=history.find(x=>String(x.id)===id);void playVoiceMessage(message,voicePlay)});voicePlay.className='message-voice';voicePlay.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.insertBefore(voicePlay,primary.nextElementSibling)}
    voicePlay.textContent=t('播放語音訊息');
   }else voicePlay?.remove();
+  let videoPlay=row.querySelector('.message-video');
+  if(canPlayVideo(m)){
+   if(!videoPlay){videoPlay=button('播放影片',()=>playVideoMessage(history.find(x=>String(x.id)===id),videoPlay));videoPlay.className='message-video';videoPlay.setAttribute('aria-haspopup','dialog');videoPlay.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.insertBefore(videoPlay,primary.nextElementSibling)}
+   videoPlay.textContent=t('播放影片');
+  }else videoPlay?.remove();
   let download=row.querySelector('.message-download');
   if(canDownload(m)){
    if(!download){
@@ -1055,6 +1060,18 @@ function sponsorVideoButton(a,ad){
  });
  b.setAttribute('aria-haspopup','dialog');return [b];
 }
+function canPlayVideo(m){return !!(m?.file?.kind==='影片'&&!m.restricted&&m.file.size>0&&m.file.size<=VIDEO_MAX_BYTES);}
+function playVideoMessage(m,opener){
+ const a=adapter,id=current;if(!a||!canPlayVideo(m)||voiceCaptureActive()||voiceCallActive)return;
+ stopVoicePlayback();
+ void videoPlayer.open({name:t('影片：{name}',{name:m.file.name}),opener,
+  load:async(signal,progress)=>new Blob([await a.download(m,progress,{signal})],{type:m.raw?.media?.document?.mimeType||'video/mp4'}),
+  // Like opening a channel, playing its video needs its sponsored messages.
+  ads:a.videoSponsors&&currentChat()?.type==='channel'?()=>a.videoSponsors(id,m.id):null,
+  watch:()=>sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{})),
+  adText:(ad,watch)=>sponsorText(t,ad,watch),
+  adControls:ad=>[...adLink(a,ad),...sponsorInfo(t,ad),...(ad.canReport?[sponsorReport.button(ad)]:[])]});
+}
 function clearSponsors(){
  sponsorObserver?.disconnect();for(const url of sponsorPictures)URL.revokeObjectURL(url);sponsorPictures=[];
  $('sponsors').replaceChildren();$('sponsors').hidden=true;
@@ -1075,7 +1092,7 @@ async function loadSponsors(id,gen,{preserve=false}={}){
  // Telegram places them above the messages of a bot, and below those of a channel.
  $(bot?'history':'composer').before($('sponsors'));
  sponsorObserver=sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')}));
- $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section'),[start,end]=sponsorObserver.marks(ad);const h=document.createElement('strong');h.textContent=sponsorTitle(t,ad,ad.title);const p=document.createElement('p');p.textContent=ad.message;card.append(start,h,p,end);
+ $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section');card.append(...sponsorText(t,ad,sponsorObserver));
   for(const [media,width,alt] of [[ad.photo,160,''],[ad.media,800,ad.media?.document?'贊助影片的靜態畫面':'贊助訊息的圖片']])if(media&&a.sponsorPicture){
    const img=document.createElement('img');img.alt=alt&&t(alt);img.className=alt?'sponsorMedia':'sponsorPhoto';img.hidden=true;card.append(img);void addSponsorPicture(a,img,media,width);
   }

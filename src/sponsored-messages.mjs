@@ -17,6 +17,11 @@ export function createSponsoredMessages({client,Api,peer,now=Date.now}){
    }
    return row.ads;
   },
+  // Asked for every time a channel video is started, so never cached.
+  videoSponsors:async(id,msgId)=>{
+   const {messages,startDelay,betweenDelay}=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id),msgId}));
+   return {messages,startDelay,betweenDelay};
+  },
   // A cached ad that is shown again was already counted.
   viewSponsor:async ad=>{
    if(viewed.has(ad))return;

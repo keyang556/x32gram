@@ -5,6 +5,11 @@ export function sponsorInfo(t,ad){
  details.append(summary,...lines.map(text=>{const p=document.createElement('p');p.textContent=text;return p}));
  return [details];
 }
+export function sponsorText(t,ad,watch){
+ const h=document.createElement('strong'),p=document.createElement('p'),[start,end]=watch.marks(ad);
+ h.textContent=sponsorTitle(t,ad,ad.title);p.textContent=ad.message;
+ return [start,h,p,end];
+}
 // Telegram sends the questions. Results stay in the dialog, because the page's
 // status line cannot be read while a dialog is open.
 export function createSponsorReportUI({$,t,getAdapter,onHidden,focusFallback}){
