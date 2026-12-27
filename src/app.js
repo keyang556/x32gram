@@ -1,6 +1,7 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
+import {createForumUI} from './forum-ui.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -200,7 +201,7 @@ function rememberDialogSnapshot(snapshot){
  let next={...snapshot};
  if(existing){
   for(const field of ['readInboxMaxId','readOutboxMaxId'])if((existing[field]||0)>(next[field]||0))next[field]=existing[field];
-  if((existing.latest?.id||0)>(next.latest?.id||0)){next.latest=existing.latest;next.lastDate=existing.lastDate;next.unread=existing.unread;}
+  if((existing.latest?.id||0)>(next.latest?.id||0)){next.latest=existing.latest;next.lastDate=existing.lastDate;next.unread=existing.unread;if(next.forum)next.forumUnreadUnknown=true;}
   if((existing.readInboxMaxId||0)>(snapshot.readInboxMaxId||0))next.unread=existing.unread;
  }
  if(current===id)currentDetails=next;
@@ -460,8 +461,28 @@ function chooseMsg(id,focus=false){
  $('prev').disabled=i<0;$('next').disabled=i<0||i>=history.length-1;$('actions').disabled=i<0;
 }
 const pendingReads=new Map();
+let forumFocusTimer=null;
+function queueForumRead(mid){
+ const a=adapter,id=current,gen=generation,m=history.find(row=>row.id===mid);
+ if(!m||m.out||!m.forumTopic||!a?.markForumRead||historyWindowEnd!==null||isPageBackground()||!conversationVisible())return;
+ const topic=m.forumTopic,key='forum:'+id+':'+topic;
+ if(mid<=(lastRead.get(key)||0))return;
+ clearTimeout(forumFocusTimer);forumFocusTimer=setTimeout(async()=>{
+  if(adapter!==a||current!==id||generation!==gen||historyWindowEnd!==null||isPageBackground()||document.querySelector('dialog[open]'))return;
+  try{
+   const prior=pendingReads.get(key);if(prior)await prior;
+   if(adapter!==a||current!==id||generation!==gen||mid<=(lastRead.get(key)||0))return;
+   const task=(async()=>{const result=await a.markForumRead(id,topic,mid);if(adapter!==a)return;
+    lastRead.set(key,Math.max(mid,lastRead.get(key)||0));
+    if(result?.dialog)rememberDialogSnapshot(result.dialog);
+   })();
+   pendingReads.set(key,task);try{await task}finally{if(pendingReads.get(key)===task)pendingReads.delete(key);}
+  }catch{}
+ },400);
+}
 function queueRead(mid){
  if(!adapter||!current||chatActionBusy)return;
+ if(currentChat()?.forum){queueForumRead(mid);return;}
  const id=current,a=adapter,gen=generation;
  const target=focusReadTarget({mid,lastRead:lastRead.get(id),dialog:currentChat(),history,
   visible:conversationVisible()&&!$('conversationControls').hidden,active:!isPageBackground(),historical:historyWindowEnd!==null});
@@ -550,6 +571,7 @@ function focusChatEntry(){
  chooseMsg(history.at(-1).id,true);
 }
 function renderHistory({focus=false}={}){
+ $('forumNotice').hidden=!currentChat()?.forum;
  const focusedRow=document.activeElement?.closest('#history li');
  const oldFocus=focusedRow?.querySelector('.message-focus[data-id]')?.dataset.id;
  const focusedControl=document.activeElement;
@@ -1239,7 +1261,7 @@ function showActions(opener){
  const id=current;actionOpener=opener;$('actionSummary').textContent=msgLabel(m);const buttons=$('actionButtons');buttons.replaceChildren();
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
  if(adapter?.batchMessages)action('選取多則訊息',()=>batchUI.open(actionOpener));
- action('回覆',()=>{if(editId&&editKeepsSpoiler)$('messageText').value='';editId=null;editKeepsSpoiler=false;replyTo=m.id;replyTarget=m;refreshReplyPreview();$('cancelReply').hidden=false;focusCompose()});
+ if(!currentChat()?.forum||m.forumTopic===1)action('回覆',()=>{if(editId&&editKeepsSpoiler)$('messageText').value='';editId=null;editKeepsSpoiler=false;replyTo=m.id;replyTarget=m;refreshReplyPreview();$('cancelReply').hidden=false;focusCompose()});
  if(m.out&&m.text&&!m.rich)action('編輯',()=>{const original=ownEditText(m);if(original===null)return;replyTo=null;replyTarget=null;editId=m.id;editKeepsSpoiler=!!m.spoiler;$('messageText').value=original;refreshReplyPreview();$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
  if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
  if(canForwardMessage(m,currentChat())&&adapter.forwardMessage)action('轉傳',()=>showForwardPicker(id,m));
@@ -1322,6 +1344,7 @@ function patchChatMetadata(id,patch){
  for(const d of new Set([visible,cached,detail].filter(Boolean)))applyDialogPatch(d,patch);
  if(currentFolder()&&folderScan)renderCustomFolder(folderScan);else renderChats();
 }
+const forumUI=createForumUI({$,t,getAdapter:()=>adapter,onSnapshot:rememberDialogSnapshot,isBusy:()=>busy});
 function showChatMenu(targetId=current,opener=document.activeElement,{fromList=false}={}){
  const d=dialogs.find(x=>x.id===targetId)||(targetId===current?currentChat():null),modal=$('chatMenuDialog');
  if(!d||!adapter||busy||chatActionBusy||modal.open||(!fromList&&$('conversationControls').hidden))return;
@@ -1331,7 +1354,8 @@ function showChatMenu(targetId=current,opener=document.activeElement,{fromList=f
  if(a.setMuted&&!d.isSelf)action(d.muted?'取消靜音聊天室':'靜音聊天室',async()=>{
   const next=!d.muted,patch=await a.setMuted(id,next);if(a!==adapter)return;patchChatMetadata(id,patch);say(next?'聊天室已靜音':'聊天室已取消靜音');
  });
- if(a.setUnread&&!d.isSelf)action(hasUnread(d)?'標記為已讀':'將聊天室標記為未讀',async()=>{
+ if(d.forum&&a.forumTopics&&a.forumMessages)action('檢視論壇主題',()=>forumUI.open(a,id,opener,dialogName(d)));
+ if(a.setUnread&&!d.isSelf&&!d.forum)action(hasUnread(d)?'標記為已讀':'將聊天室標記為未讀',async()=>{
   const unread=!hasUnread(d);if(id===current){clearTimeout(readTimer);queuedRead=null;}
   if(pendingReads.has(id))await pendingReads.get(id);if(a!==adapter)return;
   const patch=await a.setUnread(id,unread);if(a!==adapter)return;patchChatMetadata(id,patch);
@@ -1516,7 +1540,7 @@ function resetClientUi(){
  draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
- settingsUi.close({returnFocus:false});stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';clearAttachments();$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ settingsUi.close({returnFocus:false});forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';clearAttachments();$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  // Another tab may own the shared remembered database; do not erase it

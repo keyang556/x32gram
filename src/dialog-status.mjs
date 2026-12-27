@@ -10,7 +10,7 @@ export function normalizeDialogStatus(wrapper, now=Date.now()/1000){
   muted:Number(d.notifySettings?.muteUntil||0)>now,
   verified:!!entity.verified,scam:!!entity.scam,fake:!!entity.fake,premium:!!entity.premium,
   bot:!!entity.bot,thirdPartyVerified:nonzero(entity.botVerificationIcon),
-  archived:d.folderId===1,forum:!!entity.forum,
+  archived:d.folderId===1,forum:!!entity.forum,forumUnreadUnknown:!!entity.forum&&!!wrapper.forumUnreadUnknown,
   readOutboxMaxId:Number.isInteger(d.readOutboxMaxId)?d.readOutboxMaxId:null,
   readInboxMaxId:Number.isInteger(d.readInboxMaxId)?d.readInboxMaxId:null,
   latest:wrapper.message?.id&&wrapper.message.id===d.topMessage?{id:wrapper.message.id,out:!!wrapper.message.out}:null,
@@ -39,7 +39,8 @@ export function dialogBadges(dialog,t,{includeUnread=true}={}){
  if(d.bot)labels.push(t('機器人'));
  if(d.forum)labels.push(t('論壇'));
  if(includeUnread){
-  if(d.unread>0)labels.push(t('{count} 則未讀',{count:d.unread}));
+  if(d.forum&&d.forumUnreadUnknown)labels.push(t('未讀數量更新中'));
+  else if(d.unread>0)labels.push(t('{count} 則未讀',{count:d.unread}));
   else if(d.unreadMark)labels.push(t('標記為未讀'));
   else if(Number.isInteger(d.unread))labels.push(t('沒有未讀訊息'));
   if(d.unreadMentions>0)labels.push(t('有未讀提及'));
@@ -53,11 +54,14 @@ export function dialogBadges(dialog,t,{includeUnread=true}={}){
 export function noteDialogMessage(dialog,message,{visible=false}={}){
  if(!dialog||!Number.isInteger(message?.id)||message.id<=(dialog.latest?.id||0))return false;
  dialog.latest={id:message.id,out:!!message.out};
- if(!message.out&&message.id>(dialog.readInboxMaxId||0))dialog.unread=(dialog.unread||0)+1;
+ if(!message.out){
+  if(dialog.forum)dialog.forumUnreadUnknown=true;
+  else if(message.id>(dialog.readInboxMaxId||0))dialog.unread=(dialog.unread||0)+1;
+ }
  return true;
 }
 export function noteDialogRead(dialog,maxId){
- if(!dialog||!Number.isInteger(maxId))return;
+ if(!dialog||!Number.isInteger(maxId)||dialog.forum)return;
  dialog.readInboxMaxId=Math.max(dialog.readInboxMaxId||0,maxId);
  if(maxId>=(dialog.latest?.id||0))dialog.unread=0;
 }

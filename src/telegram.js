@@ -1,5 +1,6 @@
 import {createSponsoredAccountAdapter} from './sponsored-settings.mjs';
 import {normalizeDraft,apiDraft} from './draft-sync.mjs';
+import {createForumAdapter,forumTopicId} from './forum-topics.mjs';
 import {createDiscoveryAdapter} from './discovery.mjs';
 import {normalizeMessageSpoilers,editedSpoilerRanges} from './message-spoilers.mjs';
 import {createBatchAdapter} from './batch-adapter.mjs';
@@ -42,7 +43,7 @@ function normalize(m,dialog) {
   const rich=normalizeRichMessage(m.richMessage);
   const concealed=normalizeMessageSpoilers(m.message|| (m.action?'服務訊息：'+m.action.className:''),m.entities);
   const text=rich?richMessageText(rich):concealed.text;
-  return {rich,spoiler:rich?null:concealed.spoiler,id:m.id,groupedId:groupedAttachmentId(m.groupedId),pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
+  return {forumTopic:dialog?.entity?.forum?forumTopicId(m):null,rich,spoiler:rich?null:concealed.spoiler,id:m.id,groupedId:groupedAttachmentId(m.groupedId),pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;
@@ -107,9 +108,15 @@ async function connectedAdapter(client,me){
    if(!Number.isSafeInteger(row?.id)||row.id<=0||!row.peerId||String(utils.getPeerId(row.peerId))!==String(id)||!row.media?.document)throw Error('ATTACHMENT_SEND_UNCONFIRMED');
    return normalize(row,map.get(id));
   }
+  async function verifyForumReply(id,replyTo){
+   if(!replyTo||!map.get(id)?.entity?.forum)return;
+   const result=await client.getMessages(peer(id),{ids:[replyTo]});
+   if(!Array.from(result||[]).some(m=>m?.id===replyTo&&m.className!=='MessageEmpty'&&canonicalPeerId(m.peerId,utils.getPeerId,selfId)===String(id)&&forumTopicId(m)===1))throw Error('FORUM_REPLY_NOT_SUPPORTED');
+  }
   function attachmentReply(replyTo){return replyTo?new Api.InputReplyToMessage({replyToMsgId:replyTo}):undefined;}
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
    ...createSponsoredAccountAdapter({client,Api,selfId:me.id}),
+   ...createForumAdapter({client,Api,peer,peerId:x=>utils.getPeerId(x),getDialog:id=>map.get(id),normalize,getDialogSnapshot}),
    ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),
    ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
    // Read the exact Dialog.draft field before each write. A missing peer or
@@ -176,6 +183,7 @@ async function connectedAdapter(client,me){
    },
    setUnread:async(id,unread)=>{
     const d=map.get(id);if(!d)throw Error('找不到聊天');
+    if(d.entity?.forum)throw Error('FORUM_READ_USE_TOPIC');
     if(!unread&&await client.markAsRead(peer(id))===false)throw Error('READ_REJECTED');
     const result=await client.invoke(new Api.messages.MarkDialogUnread({peer:d.inputDialog||new Api.InputDialogPeer({peer:peer(id)}),unread:unread||undefined}));
     if(!result)throw Error('UNREAD_REJECTED');
@@ -256,6 +264,7 @@ async function connectedAdapter(client,me){
    },
    markRead:async(id,mid)=>{
     if(!Number.isInteger(mid)||mid<=0)throw Error('READ_TARGET_INVALID');
+    if(map.get(id)?.entity?.forum)throw Error('FORUM_READ_USE_TOPIC');
     if(await client.markAsRead(peer(id),mid)===false)return false;
     // Fetch the authoritative unread count when possible; never assume that
     // focusing an older message acknowledges the entire unread backlog.
@@ -278,6 +287,7 @@ async function connectedAdapter(client,me){
     return {updated,deleted};
    },
    sendAttachment:async(id,file,text,replyTo,progress,signal,commit)=>{
+    await verifyForumReply(id,replyTo);
     const target=peer(id),input=await uploadAttachment(file,progress,signal);
     const request=new Api.messages.SendMedia({peer:target,media:uploadedDocument(file,input),
      message:text,entities:[],replyTo:attachmentReply(replyTo),randomId:helpers.generateRandomLong(true)});
@@ -286,6 +296,7 @@ async function connectedAdapter(client,me){
     return verifyAttachment(id,client._getResponseMessage(request,result,target));
    },
    sendAttachmentGroup:async(id,files,text,replyTo,progress,signal,commit)=>{
+    await verifyForumReply(id,replyTo);
     if(attachmentError(files,uploadLimit)||files.length<2)throw Error('FILE_GROUP_INVALID');
     const target=peer(id),size=files.reduce((n,f)=>n+f.size,0),multiMedia=[];
     let completed=0;
@@ -310,6 +321,7 @@ async function connectedAdapter(client,me){
     return rows.map(row=>verifyAttachment(id,row));
    },
    send:async(id,text,file,replyTo,progress,signal)=>{
+    await verifyForumReply(id,replyTo);
     if(!file)return normalize(await client.sendMessage(peer(id),{message:text,replyTo,formattingEntities:[]}),map.get(id));
     abortIfRequested(signal);
     if(file.size<=0||file.size>uploadLimit)throw Error('FILE_SIZE_INVALID');
@@ -331,6 +343,7 @@ async function connectedAdapter(client,me){
      formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeFilename({fileName:file.name})]}),map.get(id));
    },
    sendVoice:async(id,prepared,replyTo,progress,signal)=>{
+    await verifyForumReply(id,replyTo);
     abortIfRequested(signal);
     if(!prepared?.blob?.size||prepared.blob.size>Math.min(uploadLimit,16*1024*1024)||prepared.blob.type!=='audio/ogg'||!Number.isInteger(prepared.duration)||prepared.duration<1||prepared.duration>602)throw Error('VOICE_FILE_INVALID');
     const file=new File([prepared.blob],'voice.ogg',{type:'audio/ogg'});
@@ -377,6 +390,24 @@ async function connectedAdapter(client,me){
    subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onReconcile,onDraft}={})=>{
     let active=true,disconnected=false;
     const isFresh=newMessageDeduper();
+    const forumRefresh=new Map(),forumVersions=new Map();let forumTimer=null,forumVersion=0;
+    async function refreshForumCounts(){
+     forumTimer=null;
+     const ids=[...forumRefresh].slice(0,32);forumRefresh.clear();
+     for(const [id,version] of ids){
+      if(!active)return;
+      let row;try{row=await getDialogSnapshot(id)}catch{}
+      if(!active)return;
+      if(row?.forum&&forumVersions.get(id)===version){onDialogPatch?.(id,{forumUnreadUnknown:false,unread:row.unread,unreadMentions:row.unreadMentions,unreadReactions:row.unreadReactions});forumVersions.delete(id);}
+     }
+    }
+    function requestForumCount(id){
+     if(!id||!map.get(id)?.entity?.forum)return;
+     map.get(id).forumUnreadUnknown=true;
+     onDialogPatch?.(id,{forumUnreadUnknown:true});
+     if(forumRefresh.size<32||forumRefresh.has(id)){const version=++forumVersion;forumRefresh.set(id,version);forumVersions.set(id,version);while(forumVersions.size>64)forumVersions.delete(forumVersions.keys().next().value);}
+     if(!forumTimer)forumTimer=setTimeout(refreshForumCounts,650);
+    }
     const event=new NewMessage({}),editEvent=new EditedMessage({});
     const fn=async e=>{
      const id=stringId(e.chatId),m=e.message;
@@ -396,9 +427,10 @@ async function connectedAdapter(client,me){
      if(m.id>oldTop){
       d.message=m;
       if(d.dialog){d.dialog.topMessage=m.id;
-       if(!m.out&&m.id>(d.dialog.readInboxMaxId||0))d.dialog.unreadCount=(d.dialog.unreadCount||0)+1;}
+       if(!m.out&&!d.entity?.forum&&m.id>(d.dialog.readInboxMaxId||0))d.dialog.unreadCount=(d.dialog.unreadCount||0)+1;}
      }
      onMessage?.(id,normalized,{dialog:freshSnapshot||formatDialog(d),authoritative:!!freshSnapshot});
+     if(!m.out&&d.entity?.forum)requestForumCount(id);
     };
     const onEdited=e=>{
      const id=stringId(e.chatId),d=map.get(id),m=e.message;
@@ -406,7 +438,7 @@ async function connectedAdapter(client,me){
      if(d.message?.id===m.id)d.message=m;
      onEdit?.(id,normalize(m,d));
     };
-    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages,Api.UpdateDraftMessage]});
+    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateReadChannelDiscussionInbox,Api.UpdateReadChannelDiscussionOutbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages,Api.UpdateDraftMessage]});
     const onRaw=u=>{
       if(!active)return;
       if(u.className==='UpdateDraftMessage'){
@@ -418,7 +450,7 @@ async function connectedAdapter(client,me){
       }
       if(u.className==='UpdateDeleteMessages'||u.className==='UpdateDeleteChannelMessages'){
        const channelId=u.className==='UpdateDeleteChannelMessages'?stringId(utils.getPeerId(new Api.PeerChannel({channelId:u.channelId}))):null;
-       if(channelId!=='')onDeleted?.({channelId,ids:validDeletedIds(u.messages)});return;
+       if(channelId!=='')onDeleted?.({channelId,ids:validDeletedIds(u.messages)});if(channelId)requestForumCount(channelId);return;
       }
       if(['UpdateDialogFilter','UpdateDialogFilters','UpdateDialogFilterOrder'].includes(u.className)){onReconcile?.('folders');return;}
       if(u.className==='UpdateFolderPeers'){
@@ -439,6 +471,12 @@ async function connectedAdapter(client,me){
       }
       const typing=typingUpdate(u,selfId);
       if(typing){try{const peer=typing.type==='user'?new Api.PeerUser({userId:typing.userId}):typing.type==='chat'?new Api.PeerChat({chatId:typing.chatId}):new Api.PeerChannel({channelId:typing.channelId});const id=stringId(utils.getPeerId(peer));if(map.has(id))onTyping?.(id);}catch{}return;}
+      // Topic reads change a forum's aggregate unread count. A topic-local
+      // max ID or count is not the parent dialog watermark.
+      if(['UpdateReadChannelDiscussionInbox','UpdateReadChannelDiscussionOutbox','UpdateReadChannelInbox'].includes(u.className)&&u.channelId){
+       const id=canonicalPeerId(new Api.PeerChannel({channelId:u.channelId}),utils.getPeerId,selfId);
+       if(map.get(id)?.entity?.forum){requestForumCount(id);return;}
+      }
       const patch=dialogUpdatePatch(u);if(!patch)return;
       try{
        const rawPeer=u.channelId?new Api.PeerChannel({channelId:u.channelId}):u.peer?.peer||u.peer;
@@ -465,7 +503,7 @@ async function connectedAdapter(client,me){
      else if(disconnected){disconnected=false;onReconcile?.('all');}
     },{independent:true});
     const stopGap=client.updates.on('gap',()=>onReconcile?.('all'),{independent:true});
-    return ()=>{active=false;client.removeEventHandler(fn,event);client.removeEventHandler(onEdited,editEvent);client.removeEventHandler(onRaw,raw);stopConnection();stopGap();};
+    return ()=>{active=false;clearTimeout(forumTimer);forumRefresh.clear();forumVersions.clear();client.removeEventHandler(fn,event);client.removeEventHandler(onEdited,editEvent);client.removeEventHandler(onRaw,raw);stopConnection();stopGap();};
    },
    logout:async()=>{try{await calls.destroy();await client.invoke(new Api.auth.LogOut());}finally{await client.disconnect();}}
   };

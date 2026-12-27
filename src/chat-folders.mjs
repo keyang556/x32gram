@@ -22,7 +22,7 @@ export function folderIncludes(folder,dialog){
  const type=dialog.type==='group'?'groups':dialog.type==='channel'?'broadcasts':dialog.bot?'bots':dialog.isContact?'contacts':'nonContacts';
  if(!folder[type])return false;
  if(folder.excludeArchived&&dialog.archived)return false;
- if(folder.excludeRead&&!dialog.unread&&!dialog.unreadMark&&!dialog.unreadMentions)return false;
+ if(folder.excludeRead&&!dialog.forumUnreadUnknown&&!dialog.unread&&!dialog.unreadMark&&!dialog.unreadMentions)return false;
  if(folder.excludeMuted&&dialog.muted&&(!dialog.unreadMentions||dialog.archived))return false;
  return true;
 }
