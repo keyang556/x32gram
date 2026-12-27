@@ -62,3 +62,10 @@ test('Recovery controls and notices have all six fallback translations',()=>{
  for(const key of ['待確認的傳送','重新整理並檢查聊天','重試原本的傳送（使用相同識別碼）','捨棄待確認內容（不重送）','已確認原本傳送的訊息。','已有四個待確認的傳送，請前往原本的聊天處理後再傳送。'])assert.notEqual(t(key),key);}
  setLocale('zh-Hant');
 });
+test('integrated demo reliable text preserves selected formatting and forum General target', async()=>{
+ const {demoAdapter}=await import('../src/demo.js');
+ const {getEditEntities}=await import('../src/composer-entities.mjs');
+ const a=demoAdapter(),text='formatted demo',entities=[{className:'MessageEntityBold',offset:0,length:9}];
+ const m=await a.sendTextReliable('8',text,null,a.newSendId(),()=>{},()=>{},{entities});
+ assert.equal(m.forumTopic,1);assert.deepEqual(getEditEntities(m,text),entities);
+});

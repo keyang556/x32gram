@@ -15,9 +15,9 @@ x32gram is an experimental, keyboard-first and screen-reader-friendly Telegram w
 ## What it offers
 
 - Keyboard and touch navigation, native message headings, accessible names, configurable entry focus, and reader-friendly reply context.
-- Chats, folders, Saved Messages, search, contacts, shared media, replies, editing, pinning, deletion, forwarding and batch actions.
+- Chats, folders, Saved Messages, search, contacts, shared media, replies, editing, pinning, deletion, forwarding, batch actions, basic polls, and read-only forum-topic browsing.
 - Bounded file transfer, chat-history export (HTML/JSON), and voice messages.
-- Six interface languages, customizable sound events and presets, optional notifications and settings backup.
+- Six interface languages, customizable sound events and presets, optional notifications and settings backup, optional Telegram cloud drafts with conflicts protected.
 - Experimental one-to-one voice and video calls (opt-in; real interoperability not verified).
 
 Live Telegram account workflows and real assistive-technology behavior still need validation.

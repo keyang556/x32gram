@@ -1034,7 +1034,7 @@ async function loadSponsors(id,gen,{preserve=false}={}){
  if(gen!==generation||a!==adapter||id!==current)return;
  if(preserve)clear();
  sponsorObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting&&entry.intersectionRatio>.5){const ad=ads[Number(entry.target.dataset.ad)];sponsorObserver.unobserve(entry.target);a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')});}},{threshold:.5});
- $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('h3');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const a=document.createElement('a');a.href=safe;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');a.addEventListener('click',()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})});card.append(a)}$('sponsors').append(card);sponsorObserver.observe(card)});
+ $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('strong');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const a=document.createElement('a');a.href=safe;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');a.addEventListener('click',()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})});card.append(a)}$('sponsors').append(card);sponsorObserver.observe(card)});
 }
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  if(String(id)!==current)clearTyping();
@@ -1857,7 +1857,7 @@ $('retryRemembered').addEventListener('click',()=>resumeRemembered(true));
 $('logout').addEventListener('click',async()=>{
  if(busy||!adapter)return;
  cancelVoiceCapture();const a=adapter;
- if(!a.demo&&!await confirmAction('登出 Telegram？','撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;
+ if((!a.demo||pendingSends.size)&&!await confirmAction('登出 Telegram？',pendingSends.size?'登出將捨棄本機待確認的傳送內容，不會撤回可能已送達的訊息。':'撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;
  busy=true;draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  let localCleared=true,remoteCleared=true;
  try{

@@ -69,3 +69,12 @@ test('a rejected composer adoption does not mark the remote draft synchronized o
  value=d('local');sync.changed();await new Promise(r=>setTimeout(r,10));assert.equal(writes,0);
  sync.configure(null,false);
 });
+test('an uncertain send suspends cloud draft changes until its peer is resolved',async()=>{
+ let value=d('original'),server=d('original'),blocked=false,writes=0;
+ const a={getDraft:async()=>server,saveCloudDraft:async(_id,v)=>{server=v;writes++;return true;}};
+ const sync=createDraftSync({read:()=>value,apply:v=>{value=v;},status:()=>{},canSync:id=>id!=='1'||!blocked,delay:1});
+ sync.configure(a,true);sync.activate('1');await tick();
+ blocked=true;value=d('new local');sync.changed();await new Promise(r=>setTimeout(r,15));assert.equal(writes,0);
+ blocked=false;sync.remoteChanged('1');await tick();assert.equal(writes,1);assert.equal(server.text,'new local');
+ sync.configure(null,false);
+});

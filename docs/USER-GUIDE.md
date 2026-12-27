@@ -8,7 +8,7 @@ This is the current user-facing guide. Try the offline demo before connecting a 
 
 - Chat list: Up/Down, Home/End, Enter or Right.
 - Message list: chronological older to newer. Up/Down moves **exactly one message**; Home/End and PageUp/PageDown jump; focus remains on the same message ID when older or new messages are added. Enter, Shift+F10 or context menu opens actions. Left returns to chats; Right or Escape enters composer.
-- Composer: Escape returns to the selected message. Ctrl+Enter sends; Enter inserts a line break; composition events do not submit.
+- Composer: Escape first cancels a reply/edit, restoring the ordinary draft; otherwise it returns to the selected message. Ctrl+Enter sends; Enter inserts a line break; composition events do not submit.
 - Chat list has a single tab stop; message history uses level-three section headings and native level-four desktop message headings. On desktop, only the selected message and its independent download, link, original-message and final options controls participate in sequential keyboard focus. Arrow keys change the selected message; Tab leaves the list after its selected row controls. On mobile, all messages and their relevant independent controls remain accessible by swipe. NVDA browse mode can use 3 for sections and unread dividers, 4 for individual messages, or H for any heading. Each heading exposes sender where relevant, reply recipient, current text/file, original message, edit state and send/receive time. Additional visible previous/next controls support touch and screen reader users who prefer not to switch to focus mode. No global application role.
 - NVDA in focus mode should pass arrow keys to the page; use NVDA+Space if the browser's virtual cursor intercepts them. Manual NVDA / Narrator / TalkBack tests are still required.
 - No focus stealing on incoming messages; status text, visible focus styles, native modal restoration. Contrast checked against stated palette; not a WCAG certification.
@@ -35,7 +35,7 @@ In global search, chat search, new chat discovery and shared media, Up/Down and 
 | Enter / Right (chat list) | Open selected chat. |
 | Left (message list) | Return to chats. |
 | Right / Escape (message list) | Focus composer. |
-| Escape (composer) | Return to selected message. |
+| Escape (composer) | Cancel reply/edit first, otherwise return to selected message. |
 | Enter / Shift+F10 / Menu key (message) | Open message actions. |
 | Shift+F10 / Menu key (chat) | Open chat actions. |
 | Delete (message) | Open deletion confirmation. |
@@ -70,6 +70,8 @@ A failed text or voice operation is not automatically retried. Before the server
 
 Refresh and check chat history before choosing an action. If Telegram returned an exact message ID but retrieval failed, x32gram requests that exact ID and will not retry the send. Otherwise, after you check the chat, the retry button resubmits the original payload with the same Telegram random ID (not whatever is now in the composer). Telegram may still reject a retry or return an unclear result; no matching by identical text, time, or most recent message is used. Choosing discard removes the local pending content without sending anything or deleting a remote message. A changed draft or a different edit is not erased. Up to four chats may have outstanding pending attempts; resolve them before sending more. These records are not persisted across logout or page reload; the browser may warn before leaving, but it is not a durable outbox. Real account behavior remains unverified.
 
+Basic anonymous poll creation and ordinary single/multi-choice voting use native forms. See [Polls](POLLS.md) for permissions and limitations. Settings → My Account provides Telegram’s official Premium sponsored-message account toggle; free accounts cannot turn it off. The sponsored-message landmark remains accessible but is separate from message arrow navigation and does not auto-announce; x32gram has no News Feed or own advertising.
+
 ## Attachments and batch operations
 
 - Up to ten attachments, removable individually. Default sends documents separately with caption on the first; experimental native group sending verifies returned grouping IDs. Unattempted files remain available for retry, but attempted and unconfirmed files are not automatically retried.
@@ -103,7 +105,7 @@ Settings centralizes Account, Notifications and Sounds, Privacy and Security, Ge
 
 The client implements experimental authentication, dialog list/open, fetch/send/attach/read acknowledgements, new-message events, and sponsored-message retrieval for broadcast channels (a channel is not opened if retrieval fails). A live account has not yet been used to verify these capabilities; the project is not a secure daily driver.
 
-Still missing or incomplete: QR login, multi-account, folder creation/editing/reordering, group calls and screen sharing, confirmed live voice and video interoperability, message reactions and polls, full formatting, full topic composing/search, multiple-recipient forwarding, general video/music playback, cross-browser large-file streaming and full channel advertising compliance review.
+Still missing or incomplete: QR login, multi-account, folder creation/editing/reordering, group calls and screen sharing, confirmed live voice and video interoperability, message reactions, advanced polls and full formatting, full topic composing/search, multiple-recipient forwarding, general video/music playback, cross-browser large-file streaming and full channel advertising compliance review.
 
 The [accessibility checklist and evidence](../ACCESSIBILITY.md) distinguish synthetic browser and automated checks from physical NVDA, Narrator, JAWS, TalkBack, Firefox and actual mobile browser testing. Do not advertise WCAG conformance or Web K parity without real comparisons.
 

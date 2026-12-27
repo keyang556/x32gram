@@ -4,7 +4,9 @@
 
 Historical notes summarize changes at the time of release. Later versions may supersede earlier implementations or limits; use the current topic guides for instructions. The [previous complete alpha-24 README snapshot](https://github.com/keyang556/x32gram/blob/85fc621d3c14b9994f8857cfaeb6337dc0974941/README.md) remains available for detailed historical rationale and original links.
 
-## Alpha 25–21
+## Alpha 26–21
+
+- **26:** Independent composer drafts/editing, Escape cancel, selection-based formatting and safe entity retention; optional Telegram cloud draft sync with explicit conflict choices; peer-bound text/voice uncertain-send recovery; single-tab live session ownership; read-only forum-topic browsing and topic-aware unread counts; basic poll viewing, voting and creation; official Premium sponsored-message toggle and separate accessible sponsor region. No News Feed or extra advertising.
 
 - **25:** Native country search by name/calling code, arrow navigation in forward destination pickers and search results, configurable navigation shortcuts, optional local privacy screen lock with native auto-lock radio buttons, and reorganized documentation.
 
