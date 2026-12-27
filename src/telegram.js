@@ -1,3 +1,4 @@
+import {createSponsoredAccountAdapter} from './sponsored-settings.mjs';
 import {createDiscoveryAdapter} from './discovery.mjs';
 import {normalizeMessageSpoilers,editedSpoilerRanges} from './message-spoilers.mjs';
 import {createBatchAdapter} from './batch-adapter.mjs';
@@ -107,6 +108,7 @@ async function connectedAdapter(client,me){
   }
   function attachmentReply(replyTo){return replyTo?new Api.InputReplyToMessage({replyToMsgId:replyTo}):undefined;}
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
+   ...createSponsoredAccountAdapter({client,Api,selfId:me.id}),
    ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),
    ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
    sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},

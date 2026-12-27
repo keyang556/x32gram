@@ -1,3 +1,4 @@
+import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -273,7 +274,12 @@ for(const [mode,id,normalize] of [['buffer','bufferExportLimit',normalizeBufferE
  control.addEventListener('change',()=>{exportPrefs[mode]=normalize(control.value);writePreference(id,exportPrefs[mode]);say('設定已儲存');});
 }
 $('streamExportLimit').disabled=!supportsExportStream();
-const settingsUi=createSettingsUI({$,onNavigate:()=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();}});
+const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:async a=>{
+ if(a!==adapter||!current||currentChat()?.type!=='channel'||$('conversationControls').hidden)return;
+ try{await loadSponsors(current,generation,{preserve:true});}
+ catch{say('目前頻道贊助訊息無法重新整理，請重新開啟頻道。');}
+}});
+const settingsUi=createSettingsUI({$,onNavigate:page=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
 function renderBackupButtons(){
@@ -321,6 +327,7 @@ $('restoreSettings').addEventListener('click',()=>settingsTransfer(async()=>{
  if(await confirmRestore(result.settings)&&a===adapter)backupStatus('已還原設定。');
 }));
 function renderSettingsAccount(){
+ sponsoredSettings.bind(adapter);
  $('settingsAccountName').textContent=adapter?$('account').textContent:t('尚未登入');
  $('logout').hidden=!adapter;renderBackupButtons();
  $('settingsPrivacyGuest').hidden=!!adapter&&!adapter.demo;
@@ -820,13 +827,16 @@ async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
-async function loadSponsors(id,gen){
- sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;
- if(!adapter.sponsors||dialogs.find(x=>x.id===id)?.type!=='channel')return;
- const ads=await adapter.sponsors(id);
- if(gen!==generation)return;
- sponsorObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting&&entry.intersectionRatio>.5){const ad=ads[Number(entry.target.dataset.ad)];sponsorObserver.unobserve(entry.target);adapter.viewSponsor(ad).catch(()=>say('贊助訊息顯示回報失敗'));}},{threshold:.5});
- $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('h3');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const a=document.createElement('a');a.href=safe;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');a.addEventListener('click',()=>adapter.clickSponsor(ad).catch(()=>{}));card.append(a)}$('sponsors').append(card);sponsorObserver.observe(card)});
+async function loadSponsors(id,gen,{preserve=false}={}){
+ const a=adapter;
+ const clear=()=>{sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;};
+ if(!preserve)clear();
+ if(!a?.sponsors||currentChat()?.type!=='channel')return;
+ const ads=await a.sponsors(id);
+ if(gen!==generation||a!==adapter||id!==current)return;
+ if(preserve)clear();
+ sponsorObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting&&entry.intersectionRatio>.5){const ad=ads[Number(entry.target.dataset.ad)];sponsorObserver.unobserve(entry.target);a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')});}},{threshold:.5});
+ $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('h3');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const a=document.createElement('a');a.href=safe;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');a.addEventListener('click',()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})});card.append(a)}$('sponsors').append(card);sponsorObserver.observe(card)});
 }
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  if(String(id)!==current)clearTyping();
