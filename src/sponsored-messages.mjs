@@ -1,5 +1,5 @@
 import {Buffer} from 'buffer';
-import {VIDEO_MAX_BYTES} from './video-player.mjs';
+import {readPart} from './video-stream.mjs';
 // https://core.telegram.org/api/sponsored-messages
 export const SPONSOR_CACHE_MS=5*60*1000;
 export function createSponsoredMessages({client,Api,peer,now=Date.now}){
@@ -42,11 +42,7 @@ export function createSponsoredMessages({client,Api,peer,now=Date.now}){
    const bytes=await client.downloadMedia(source,{thumb});
    return bytes?.length&&typeof bytes!=='string'?new Blob([bytes],{type:'image/jpeg'}):null;
   },
-  sponsorVideo:async(ad,signal,progress)=>{
-   const video=ad.media.document;
-   const bytes=await client.downloadMedia(video,{signal,progressCallback:(done,total)=>progress(Number(done)/Number(total||1))});
-   return new Blob([bytes],{type:video.mimeType});
-  }
+  sponsorVideoPart:(ad,start,length,signal)=>readPart({client,Api},ad.media.document,start,length,signal)
  };
 }
 const REPORT='channels.SponsoredMessageReportResult';
@@ -59,8 +55,8 @@ export function sponsorReportResult(result){
 // A sponsored video that can be played here, and whether it has sound.
 export function sponsorVideo(ad){
  const document=ad.media?.document,video=document?.attributes?.find(a=>a.className==='DocumentAttributeVideo');
- if(!video||!/^video\//.test(document.mimeType)||!(Number(document.size)>0&&Number(document.size)<=VIDEO_MAX_BYTES))return null;
- return {sound:!video.nosound&&!document.attributes.some(a=>a.className==='DocumentAttributeAnimated')};
+ if(!video||!/^video\//.test(document.mimeType)||!(Number(document.size)>0))return null;
+ return {size:Number(document.size),type:document.mimeType,sound:!video.nosound&&!document.attributes.some(a=>a.className==='DocumentAttributeAnimated')};
 }
 // The largest still picture up to this width, or the smallest one there is.
 export function pictureSize(sizes,width){

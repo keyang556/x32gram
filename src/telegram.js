@@ -24,6 +24,7 @@ import {authorizeSession} from './remember-session.mjs';
 import {normalizeFolders,canForwardMessage,missingFolderPeerIds,scanDialogBatches} from './chat-folders.mjs';
 import {messageLinks} from './message-links.mjs';
 import {Buffer} from 'buffer';
+import {createVideoParts} from './video-stream.mjs';
 import {accountUploadBytes,BIG_FILE_BYTES,uploadParts,writeDownload,abortIfRequested} from './file-transfers.mjs';
 import { TelegramClient, Api, utils, helpers, Logger } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
@@ -138,9 +139,10 @@ async function connectedAdapter(client,me){
   }
 
   const {clear:clearSponsors,...sponsored}=createSponsoredMessages({client,Api,peer});
+  const videoParts=createVideoParts({client,Api,peer});
   const sponsoredAccount=createSponsoredAccountAdapter({client,Api,selfId:me.id});
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
-   ...sponsored,...sponsoredAccount,
+   ...sponsored,...videoParts,...sponsoredAccount,
    setSponsoredSetting:async enabled=>{try{return await sponsoredAccount.setSponsoredSetting(enabled);}finally{clearSponsors();}},
    ...createForumAdapter({client,Api,peer,peerId:x=>utils.getPeerId(x),getDialog:id=>map.get(id),normalize,getDialogSnapshot}),
    ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),

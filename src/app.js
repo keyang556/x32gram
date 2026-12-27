@@ -2,7 +2,7 @@ import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {sponsorLink} from './sponsor-link.mjs';
 import {sponsorViewWatch} from './sponsor-view.mjs';
 import {sponsorVideo} from './sponsored-messages.mjs';
-import {createVideoPlayer,VIDEO_MAX_BYTES} from './video-player.mjs';
+import {createVideoPlayer} from './video-player.mjs';
 import {createSponsorReportUI,sponsorInfo,sponsorText,sponsorTitle} from './sponsor-ui.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
@@ -1051,21 +1051,22 @@ function adLink(a,ad,clicked){
  return sponsorLink(t,ad,{review:showLinkReview,onClick:()=>{videoPlayer.pause();if(a===adapter)a.clickSponsor(ad,clicked).catch(()=>{});}});
 }
 function sponsorVideoButton(a,ad){
- const video=a.sponsorVideo&&sponsorVideo(ad);if(!video)return [];
+ const video=a.sponsorVideoPart&&sponsorVideo(ad);if(!video)return [];
  const b=button('播放贊助影片',()=>{
   if(a!==adapter||voiceCaptureActive()||voiceCallActive)return;
   // Telegram counts opening a video with sound as a click on the media.
   if(video.sound)a.clickSponsor(ad,{media:true}).catch(()=>{});
-  stopVoicePlayback();void videoPlayer.open({name:sponsorTitle(t,ad,ad.title),opener:b,nodes:adLink(a,ad,{fullscreen:true}),load:(signal,progress)=>a.sponsorVideo(ad,signal,progress)});
+  stopVoicePlayback();void videoPlayer.open({name:sponsorTitle(t,ad,ad.title),opener:b,nodes:adLink(a,ad,{fullscreen:true}),
+   source:{size:video.size,type:video.type,part:(...range)=>a.sponsorVideoPart(ad,...range)}});
  });
  b.setAttribute('aria-haspopup','dialog');return [b];
 }
-function canPlayVideo(m){return !!(m?.file?.kind==='影片'&&!m.restricted&&m.file.size>0&&m.file.size<=VIDEO_MAX_BYTES);}
+function canPlayVideo(m){return !!(m?.file?.kind==='影片'&&!m.restricted&&m.file.size>0);}
 function playVideoMessage(m,opener){
  const a=adapter,id=current;if(!a||!canPlayVideo(m)||voiceCaptureActive()||voiceCallActive)return;
- stopVoicePlayback();
+ stopVoicePlayback();const type=m.raw?.media?.document?.mimeType||'video/mp4';
  void videoPlayer.open({name:t('影片：{name}',{name:m.file.name}),opener,
-  load:async(signal,progress)=>new Blob([await a.download(m,progress,{signal})],{type:m.raw?.media?.document?.mimeType||'video/mp4'}),
+  source:{size:m.file.size,type,part:(...range)=>a.videoPart(id,m,...range)},
   // Like opening a channel, playing its video needs its sponsored messages.
   ads:a.videoSponsors&&currentChat()?.type==='channel'?()=>a.videoSponsors(id,m.id):null,
   watch:()=>sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{})),
