@@ -95,7 +95,7 @@ Settings centralizes Account, Notifications and Sounds, Privacy and Security, Ge
 
 ## Known limitations and release gates
 
-The client implements experimental authentication, dialog list/open, fetch/send/attach/read acknowledgements, new-message events, and sponsored-message retrieval for broadcast channels (a channel is not opened if retrieval fails). A live account has not yet been used to verify these capabilities; the project is not a secure daily driver.
+The client implements experimental authentication, dialog list/open, fetch/send/attach/read acknowledgements, new-message events, and sponsored-message retrieval for broadcast channels (a channel is not opened if retrieval fails). Telegram Premium accounts can hide sponsored messages in Settings, General: this is Telegram's own account setting and applies to all your Telegram apps. Other accounts cannot, because the [Telegram API terms](https://core.telegram.org/api/terms) (3.3) do not let an app interfere with them. A live account has not yet been used to verify these capabilities; the project is not a secure daily driver.
 
 Still missing or incomplete: QR login, multi-account, folder creation/editing/reordering, group calls and screen sharing, confirmed live voice and video interoperability, message reactions and polls, full formatting, threads/topics, multiple-recipient forwarding, general video/music playback, cross-browser large-file streaming and full channel advertising compliance review.
 

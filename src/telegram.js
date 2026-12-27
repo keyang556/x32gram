@@ -12,6 +12,7 @@ import {MAX_BUFFER_ARCHIVE_BYTES} from './export-limits.mjs';
 import {FOREVER_MUTE_UNTIL,boundedReplyContext} from './chat-actions.mjs';
 import {typingUpdate} from './typing-sound.mjs';
 import {createSettingsSync,SETTINGS_FILENAME} from './settings-sync.mjs';
+import {createSponsorSettings} from './sponsor-settings.mjs';
 import {createCallController} from './calls/controller.mjs';
 import {authorizeSession} from './remember-session.mjs';
 import {normalizeFolders,canForwardMessage,missingFolderPeerIds,scanDialogBatches} from './chat-folders.mjs';
@@ -106,7 +107,7 @@ async function connectedAdapter(client,me){
    return normalize(row,map.get(id));
   }
   function attachmentReply(replyTo){return replyTo?new Api.InputReplyToMessage({replyToMsgId:replyTo}):undefined;}
-  return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
+  return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,...createSponsorSettings({invoke:r=>client.invoke(r),Api}),
    ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),
    ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
    sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},

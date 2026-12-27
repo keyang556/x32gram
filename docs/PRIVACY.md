@@ -6,7 +6,7 @@ This experimental alpha is not independently security-audited. Do not connect se
 
 ## Connections and credentials
 
-- Telegram authorization, messages and file contents travel directly from the browser to Telegram over its TLS WebSockets, not to the static host. The hosting provider can still receive normal connection logs. Telegram handles its own sponsored-message view/click reporting.
+- Telegram authorization, messages and file contents travel directly from the browser to Telegram over its TLS WebSockets, not to the static host. The hosting provider can still receive normal connection logs. Telegram handles its own sponsored-message view/click reporting. The sponsored message setting is read from and saved to your Telegram account, not this browser.
 - Telegram API ID/hash are application credentials, **not** an account password, OTP or session token. They may be visible in a static deployed JavaScript bundle. Never publish a password, OTP, bot token, auth key or session string. For own deployments see [API configuration](DEVELOPMENT.md#telegram-application-credentials).
 - Login uses a native country selector and normalizes local/full-form phone numbers to E.164. The country defaults from browser locale. API hash and two-step verification fields have independent show-password controls that reset at login/close.
 - Default session state is in RAM. Refreshing loses the local session but may leave an authorized Telegram device session. Sign out or revoke through Telegram Devices.

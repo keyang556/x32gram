@@ -153,7 +153,7 @@ function updateAppConfigStatus(){ $('appConfigStatus').textContent=t(deploymentC
 }
 restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
-let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
+let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null, sponsorLoad=0, sponsorRead=0, sponsorSaving=null;
 let editKeepsSpoiler=false;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
 let typingTimer=null,typingChat=null;
@@ -273,7 +273,7 @@ for(const [mode,id,normalize] of [['buffer','bufferExportLimit',normalizeBufferE
  control.addEventListener('change',()=>{exportPrefs[mode]=normalize(control.value);writePreference(id,exportPrefs[mode]);say('設定已儲存');});
 }
 $('streamExportLimit').disabled=!supportsExportStream();
-const settingsUi=createSettingsUI({$,onNavigate:()=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();}});
+const settingsUi=createSettingsUI({$,onNavigate:name=>{if(name==='chat')void renderSponsorSetting();renderSettingsAccount();renderSettingsFolders();updateUploadLimit();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
 function renderBackupButtons(){
@@ -821,13 +821,37 @@ async function goToLatest(){
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
 async function loadSponsors(id,gen){
+ const load=++sponsorLoad;
  sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;
  if(!adapter.sponsors||dialogs.find(x=>x.id===id)?.type!=='channel')return;
  const ads=await adapter.sponsors(id);
- if(gen!==generation)return;
+ if(gen!==generation||load!==sponsorLoad)return;
  sponsorObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting&&entry.intersectionRatio>.5){const ad=ads[Number(entry.target.dataset.ad)];sponsorObserver.unobserve(entry.target);adapter.viewSponsor(ad).catch(()=>say('贊助訊息顯示回報失敗'));}},{threshold:.5});
  $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('h3');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const a=document.createElement('a');a.href=safe;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');a.addEventListener('click',()=>adapter.clickSponsor(ad).catch(()=>{}));card.append(a)}$('sponsors').append(card);sponsorObserver.observe(card)});
 }
+async function renderSponsorSetting(){
+ const a=adapter,read=++sponsorRead,box=$('showSponsors');
+ box.disabled=box.checked=true;$('sponsorSettingStatus').textContent='';
+ if(!a)return;
+ await sponsorSaving;
+ let state=null;try{state=await a.sponsorSettings()}catch{}
+ if(adapter!==a||read!==sponsorRead)return;
+ if(state){box.checked=state.shown;box.disabled=!state.canHide;}
+ else $('sponsorSettingStatus').textContent=t('無法讀取贊助訊息設定。');
+}
+async function saveSponsorSetting(a,shown){
+ const status=$('sponsorSettingStatus');status.textContent=t('正在儲存贊助訊息設定…');
+ try{await a.setSponsorsShown(shown)}
+ catch{if(adapter===a){$('showSponsors').checked=!shown;status.textContent=t('無法變更贊助訊息設定。');}return;}
+ if(adapter!==a)return;
+ status.textContent=t(shown?'贊助訊息會顯示。':'贊助訊息已隱藏。');
+ if(current)void loadSponsors(current,generation).catch(fail);
+}
+$('showSponsors').addEventListener('change',e=>{
+ // Not disabled while saving: that would drop keyboard focus.
+ if(sponsorSaving){e.target.checked=!e.target.checked;return;}
+ sponsorSaving=saveSponsorSetting(adapter,e.target.checked).finally(()=>{sponsorSaving=null});
+});
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  if(String(id)!==current)clearTyping();
  if(busy)return;
