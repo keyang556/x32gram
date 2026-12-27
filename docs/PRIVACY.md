@@ -21,6 +21,10 @@ Notifications are optional and off by default. They require an explicit permissi
 
 Microphone access and recording are initiated by explicit actions and separate from notifications. Closed-page push delivery is not provided. No own ad/analytics scripts or cookies. Settings store only the selected preferences, with sign-in data only if authorized.
 
+## Optional cloud drafts
+
+Settings → Privacy and security → Sync Telegram cloud drafts is off by default and applies only to the current login. If enabled, ordinary text, supported formatting and exact same-chat replies are read from and saved directly to Telegram's cloud after a short debounce; drafts are never sent as messages or written to browser storage. The server can synchronize drafts to other Telegram devices. Existing nonempty drafts that differ are not overwritten automatically: choose which draft to keep. Unsupported rich/media/quote/topic drafts are not overwritten. Logout or disabling stops future requests but cannot undo a request already in progress. A fresh read precedes a write, but the API has no atomic conflict check; simultaneous changes in the final network interval may race. Closing the page before a pending synchronization completes can still lose unsynced local input. No live-account synchronization test has been performed.
+
 ## Settings backup
 
 Settings → Data and Storage: export/import a small versioned JSON file or explicitly back up to and restore from Telegram Saved Messages. The current v3 format holds language, layout, entry focus, per-event sound choices and volume. v1/v2 backups remain accepted; older backups do not overwrite a preference they did not contain. No credentials, session keys, chat contents, device-specific permissions/opt-ins, or device-local export limits are included.

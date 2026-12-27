@@ -1,4 +1,5 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
+import {createDraftSync} from './draft-sync.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -237,7 +238,7 @@ const dialogName=d=>d?.isSelf?t('我的收藏'):adapter?.demo?t(d?.name||'聊天
 const chatSeparator=()=>getLocale().startsWith('zh')?'，':', ';
 const dialogTitle=d=>[dialogName(d),...dialogBadges(d,t,{includeUnread:false})].filter(Boolean).join(chatSeparator());
 function refreshLocaleUI(){
- applyStaticLocale();keyboardSettings.render();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();
+ applyStaticLocale();renderDraftSync();keyboardSettings.render();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();
  $('langPackStatus').textContent=t('本機語言包');$('soundStatus').textContent='';renderNotificationSettings(notificationStatusKey);updateSounds();
  $('logout').textContent=t(adapter?.demo?'離開示範':'登出 Telegram');
  $('send').textContent=t(editId?'儲存編輯':'傳送');
@@ -331,6 +332,7 @@ function renderSettingsAccount(){
  $('settingsAccountName').textContent=adapter?$('account').textContent:t('尚未登入');
  $('logout').hidden=!adapter;renderBackupButtons();
  $('settingsPrivacyGuest').hidden=!!adapter&&!adapter.demo;
+ $('cloudDraftSetting').hidden=!adapter?.getDraft;
 }
 function renderSettingsFolders(){
  const list=$('settingsFoldersList');list.replaceChildren();$('settingsSyncFolders').disabled=!adapter;
@@ -751,6 +753,32 @@ async function openSaved(){
  }catch(e){fail(e)}
 }
 const drafts=new Map();
+let draftSyncKind='off';
+function renderDraftSync(kind=draftSyncKind){
+ draftSyncKind=kind;
+ const message={loading:'正在讀取雲端草稿…',saved:'已同步雲端草稿。',conflict:'本機草稿與雲端草稿不同；請選擇保留哪一份。',error:'無法確認草稿同步結果。本機草稿仍保留。',unsupported:'雲端草稿含有此版不支援的內容或回覆。未覆寫雲端草稿。'}[kind]||'';
+ $('cloudDraftStatus').textContent=message?t(message):'';
+ const conflict=kind==='conflict',retry=['error','unsupported'].includes(kind);
+ $('cloudDraftActions').hidden=!conflict&&!retry;
+ $('cloudDraftUseRemote').hidden=$('cloudDraftUseLocal').hidden=!conflict;$('cloudDraftRetry').hidden=!retry;
+}
+const draftSync=createDraftSync({
+ read:()=>readOrdinaryDraft(),apply:d=>{applyOrdinaryDraft(d);refreshVoiceControls();},
+ status:renderDraftSync,canRead:()=>!busy&&!voiceCaptureActive()
+});
+function activateCloudDraft(){
+ if(!current||$('conversationControls').hidden||currentChat()?.forum)return;
+ draftSync.activate(current);
+}
+$('cloudDraftEnabled').addEventListener('change',()=>{
+ draftSync.configure(adapter,$('cloudDraftEnabled').checked);
+ if($('cloudDraftEnabled').checked)activateCloudDraft();
+});
+for(const [id,choose] of [['cloudDraftUseRemote',()=>draftSync.chooseCloud()],['cloudDraftUseLocal',()=>draftSync.chooseLocal()],['cloudDraftRetry',()=>draftSync.retry()]]){
+ $(id).addEventListener('click',()=>{choose();$('messageText').focus();});
+}
+document.addEventListener('x32gram-ordinary-draft-change',()=>draftSync.changed());
+
 function saveDraft(){if(current)drafts.set(current,{text:$('messageText').value,replyTo,replyTarget,editId,editKeepsSpoiler});}
 function restoreDraft(){
  const d=drafts.get(current);if(!d)return;
@@ -847,7 +875,7 @@ async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  }
  if(current&&current!==id&&selectedAttachments.length){say('請先傳送或移除目前選取的附件，再切換聊天室。');$('attachment').focus();return;}
  if(current&&current!==id){clearTimeout(readTimer);queuedRead=null;stopVoicePlayback();if(voiceCaptureActive())cancelVoiceCapture();}
- if(current&&current!==id&&!$('conversationControls').hidden)saveDraft();
+ if(current&&current!==id&&!$('conversationControls').hidden){draftSync.leave();saveDraft();}
  current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;callUi.render();setPane('conversation');chooseChat(id);const gen=++generation;unreadDivider?.remove();earlierDivider?.remove();unreadDivider=earlierDivider=null;entryUnreadSnapshot=unreadSnapshot(currentChat());deletedCurrentIds.clear();clearReply();$('messageText').value='';clearAttachments();history=[];setHistoryWindow();selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
  try{
   // Do not open a broadcast channel unless its sponsored messages can also be retrieved.
@@ -865,7 +893,7 @@ async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
     try{const extra=await adapter.messages(id,prior);if(gen!==generation)return;if(!extra.length)break;merge(extra);if(history[0].id>=prior)break;}catch{break;}
    }
   }
-  const openedDialog=currentChat();if(!historicalWindow&&openedDialog&&history.length&&history.at(-1).id>=(openedDialog.latest?.id||0)){openedDialog.latest={id:history.at(-1).id,out:!!history.at(-1).out};}restoreDraft(); $('conversation').removeAttribute('aria-busy');$('conversationControls').hidden=false;refreshVoiceControls();renderHistory();if(historicalWindow&&historicalMid){chooseMsg(historicalMid,true);say('已前往搜尋結果');}else focusChatEntry();
+  const openedDialog=currentChat();if(!historicalWindow&&openedDialog&&history.length&&history.at(-1).id>=(openedDialog.latest?.id||0)){openedDialog.latest={id:history.at(-1).id,out:!!history.at(-1).out};}restoreDraft(); $('conversation').removeAttribute('aria-busy');$('conversationControls').hidden=false;activateCloudDraft();refreshVoiceControls();renderHistory();if(historicalWindow&&historicalMid){chooseMsg(historicalMid,true);say('已前往搜尋結果');}else focusChatEntry();
   say('已開啟 {name}，{count} 則訊息',{name:$('conversationTitle').textContent,count:history.length});
  }catch(e){if(gen===generation){$('conversation').removeAttribute('aria-busy');fail(e);if(conversationVisible())$('conversationTitle').focus();}}
 }
@@ -1404,7 +1432,7 @@ async function runReconcile(){
  }catch{}finally{reconcileRunning=false;if(adapter===a&&reconcileKind){clearTimeout(reconcileTimer);reconcileTimer=setTimeout(runReconcile,650);}}
 }
 function announceIncoming(){incomingCount++;clearTimeout(incomingTimer);incomingTimer=setTimeout(()=>{say('收到 {count} 則新訊息，焦點未移動',{count:incomingCount});incomingCount=0},500)}
-async function begin(a){adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');renderSettingsAccount();unsubscribe=a.subscribe((id,m,meta={})=>{
+async function begin(a){draftSync.configure(a,false);$('cloudDraftEnabled').checked=false;adapter=a;await callUi.bind(a);$('rememberSessionWrap').hidden=!!a.demo;updateUploadLimit();setPane('chats');$('welcome').hidden=true;$('app').hidden=false;$('account').textContent=a.demo?t(a.account):a.account;$('logout').textContent=t(a.demo?'離開示範':'登出 Telegram');renderSettingsAccount();unsubscribe=a.subscribe((id,m,meta={})=>{
  if(adapter!==a)return;
  liveRevision++;
  let d=dialogs.find(d=>d.id===id)||folderScan?.rows.get(id)||(current===id?currentChat():null);
@@ -1444,7 +1472,8 @@ async function begin(a){adapter=a;await callUi.bind(a);$('rememberSessionWrap').
   merge([m]);if(replyTarget?.id===m.id)replyTarget=m;refreshReplyPreview();renderHistory();},
  onPinned:(id,ids,pinned)=>{if(adapter!==a)return;liveRevision++;if(id!==current)return;
   const selected=new Set(ids);for(const m of history)if(selected.has(m.id))m.pinned=pinned;renderHistory();},
- onReconcile:kind=>{if(adapter===a)scheduleReconcile(kind);}
+ onDraft:id=>{if(adapter===a)draftSync.remoteChanged(id);},
+ onReconcile:kind=>{if(adapter===a){scheduleReconcile(kind);if(current&&kind==='all')draftSync.remoteChanged(current);}}
  });await refreshFolders();await refreshChats();say('已載入聊天列表');if(selectedChat)focusChat();else $('filter').focus();syncOfficialLanguage();}
 $('demoBtn').addEventListener('click',async()=>{if(busy)return;try{await begin(demoAdapter())}catch(e){fail(e)}});
 function ask(label,type='password'){return new Promise((resolve,reject)=>{const d=$('authDialog'),form=$('authStep'),input=$('authValue');$('authLabel').textContent=t(label);setPasswordVisibility(input,$('showAuthPassword'),false,type==='password');input.type=type;input.value='';let finished=false;function cleanup(){form.removeEventListener('submit',submit);d.removeEventListener('cancel',cancel);$('cancelAuth').removeEventListener('click',cancel);input.value='';setPasswordVisibility(input,$('showAuthPassword'),false,false);if(d.open)d.close()}function submit(e){e.preventDefault();if(finished)return;finished=true;const val=input.value;cleanup();resolve(val)}function cancel(e){e.preventDefault();if(finished)return;finished=true;cleanup();reject(Error('AUTH_USER_CANCEL'))}form.addEventListener('submit',submit);d.addEventListener('cancel',cancel);$('cancelAuth').addEventListener('click',cancel);d.showModal();input.focus()})}
@@ -1453,6 +1482,7 @@ function setLoginBusy(value){
  $('rememberLogin').disabled=value&&!restoring;
 }
 function resetClientUi(){
+ draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
  settingsUi.close({returnFocus:false});stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';clearAttachments();$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
@@ -1544,7 +1574,7 @@ $('logout').addEventListener('click',async()=>{
  if(busy||!adapter)return;
  cancelVoiceCapture();const a=adapter;
  if(!a.demo&&!await confirmAction('登出 Telegram？','撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;
- busy=true;
+ busy=true;draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  let localCleared=true,remoteCleared=true;
  try{
   if(!a.demo&&(hadRememberedSession||$('rememberSession').checked||$('rememberSession').disabled))localCleared=await forgetRemembered();

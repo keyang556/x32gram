@@ -1,4 +1,5 @@
 import {createSponsoredAccountAdapter} from './sponsored-settings.mjs';
+import {normalizeDraft,apiDraft} from './draft-sync.mjs';
 import {createDiscoveryAdapter} from './discovery.mjs';
 import {normalizeMessageSpoilers,editedSpoilerRanges} from './message-spoilers.mjs';
 import {createBatchAdapter} from './batch-adapter.mjs';
@@ -111,6 +112,31 @@ async function connectedAdapter(client,me){
    ...createSponsoredAccountAdapter({client,Api,selfId:me.id}),
    ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),
    ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
+   // Read the exact Dialog.draft field before each write. A missing peer or
+   // unsupported reply is not an empty draft and can never be overwritten.
+   getDraft:async(id)=>{
+    if(map.get(id)?.entity?.forum)throw Error('DRAFT_UNSUPPORTED');
+    const input=peer(id),result=await client.invoke(new Api.messages.GetPeerDialogs({peers:[new Api.InputDialogPeer({peer:input})]}));
+    const d=exactDialogWrapper(result,input,id,utils.getPeerId,selfId);
+    if(!d)throw Error('DRAFT_READ_FAILED');
+    const value=normalizeDraft(d.dialog.draft);
+    if(value.replyTo){
+     const rows=Array.from(await client.getMessages(input,{ids:[value.replyTo]}));
+     const original=rows.find(m=>m?.className==='Message'&&m.id===value.replyTo&&canonicalPeerId(m.peerId,utils.getPeerId,selfId)===id);
+     if(!original)throw Error('DRAFT_UNSUPPORTED');
+     value.replyTarget=normalize(original,d);
+    }
+    return value;
+   },
+   saveCloudDraft:async(id,draft)=>{
+    if(map.get(id)?.entity?.forum)throw Error('DRAFT_UNSUPPORTED');
+    const input=peer(id);
+    if(draft.replyTo){
+     const rows=Array.from(await client.getMessages(input,{ids:[draft.replyTo]}));
+     if(!rows.some(m=>m?.className==='Message'&&m.id===draft.replyTo&&canonicalPeerId(m.peerId,utils.getPeerId,selfId)===id))throw Error('DRAFT_UNSUPPORTED');
+    }
+    return await client.invoke(apiDraft(Api,input,draft))===true;
+   },
    sessionSnapshot:()=>client.session.save(),disconnect:async()=>{await calls.destroy();await client.disconnect();},
    langpack:async(langCode,keys)=>{
     if(!Array.isArray(keys)||!keys.length)return [];
@@ -348,7 +374,7 @@ async function connectedAdapter(client,me){
    sponsors:async(id)=>{const res=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id)}));return res.messages||[];},
    viewSponsor:async(ad)=>client.invoke(new Api.messages.ViewSponsoredMessage({randomId:ad.randomId})),
    clickSponsor:async(ad)=>client.invoke(new Api.messages.ClickSponsoredMessage({randomId:ad.randomId})),
-   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onReconcile}={})=>{
+   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onReconcile,onDraft}={})=>{
     let active=true,disconnected=false;
     const isFresh=newMessageDeduper();
     const event=new NewMessage({}),editEvent=new EditedMessage({});
@@ -380,9 +406,16 @@ async function connectedAdapter(client,me){
      if(d.message?.id===m.id)d.message=m;
      onEdit?.(id,normalize(m,d));
     };
-    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages]});
+    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages,Api.UpdateDraftMessage]});
     const onRaw=u=>{
       if(!active)return;
+      if(u.className==='UpdateDraftMessage'){
+       // Forum topic and cross-peer drafts are not supported by this UI.
+       if(u.topMsgId||u.savedPeerId)return;
+       const id=canonicalPeerId(u.peer,utils.getPeerId,selfId);
+       if(id&&map.has(id))onDraft?.(id);
+       return;
+      }
       if(u.className==='UpdateDeleteMessages'||u.className==='UpdateDeleteChannelMessages'){
        const channelId=u.className==='UpdateDeleteChannelMessages'?stringId(utils.getPeerId(new Api.PeerChannel({channelId:u.channelId}))):null;
        if(channelId!=='')onDeleted?.({channelId,ids:validDeletedIds(u.messages)});return;
