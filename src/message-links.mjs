@@ -20,6 +20,12 @@ export function messageLinks(text,entities=[]){
  return result;
 }
 
+// Telegram's list of its own hosts, which sponsored messages open without asking.
+// https://core.telegram.org/api/sponsored-messages#displaying-sponsored-messages
+export function isTelegramLink(url){
+ return /(^|\.)(telegram\.(org|me|dog)|t\.me|te\.?legra\.ph|graph\.org|fragment\.com|telesco\.pe)$/.test(new URL(url).hostname);
+}
+
 // Review on-device only. Never request or fetch the link, including redirects.
 // URL.hostname is ASCII (IDNs use punycode), and href is the canonical target.
 export function reviewMessageLink(link){

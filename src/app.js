@@ -1,4 +1,9 @@
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
+import {sponsorLink} from './sponsor-link.mjs';
+import {sponsorViewWatch} from './sponsor-view.mjs';
+import {sponsorVideo} from './sponsored-messages.mjs';
+import {createVideoPlayer} from './video-player.mjs';
+import {createSponsorReportUI,sponsorInfo,sponsorText,sponsorTitle} from './sponsor-ui.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
 import {createForumUI} from './forum-ui.mjs';
@@ -190,7 +195,7 @@ function updateAppConfigStatus(){ $('appConfigStatus').textContent=t(deploymentC
 restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
 let composerEntities=[],formatText='',editBaseText=null,editBaseEntities=[],composerComposing=false;
-let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
+let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null, sponsorPictures=[];
 let editKeepsSpoiler=false;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
 let typingTimer=null,typingChat=null;
@@ -337,11 +342,15 @@ for(const [mode,id,normalize] of [['buffer','bufferExportLimit',normalizeBufferE
  control.addEventListener('change',()=>{exportPrefs[mode]=normalize(control.value);writePreference(id,exportPrefs[mode]);say('設定已儲存');});
 }
 $('streamExportLimit').disabled=!supportsExportStream();
-const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:async a=>{
- if(a!==adapter||!current||currentChat()?.type!=='channel'||$('conversationControls').hidden)return;
+let sponsorVersion=0;
+async function refreshSponsors(a=adapter){
+ sponsorVersion++;
+ if(a!==adapter||!current||$('conversationControls').hidden)return;
  try{await loadSponsors(current,generation,{preserve:true});}
  catch{say('目前頻道贊助訊息無法重新整理，請重新開啟頻道。');}
-}});
+}
+const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:refreshSponsors});
+const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>{videoPlayer.stopAds();discoveryUI.removeSponsored();void refreshSponsors()},focusFallback:()=>{if($('videoDialog').open)$('videoTitle').focus();else if($('discoveryDialog').open)$('discoveryResultsTitle').focus();else if(current)focusHistory()}});
 const settingsUi=createSettingsUI({$,onNavigate:page=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
@@ -500,7 +509,7 @@ $('attachment').addEventListener('change',()=>{
 $('removeAttachment').addEventListener('click',()=>{if(busy)return;clearAttachments();clearFieldErrors('attachment');refreshVoiceControls();$('attachment').focus()});
 
 const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
- onPhase:phase=>{setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
+ onPhase:phase=>{if(!['idle','ended','error'].includes(phase))videoPlayer.close();setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
  shouldRing:()=>!['recording','requesting'].includes(voiceRecorder.getPhase()),
  notifyIncoming:(stillIncoming,video)=>{
   if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t(video?'收到 Telegram 視訊來電。':'收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
@@ -709,6 +718,11 @@ function renderHistory({focus=false}={}){
    if(!voicePlay){voicePlay=button('播放語音訊息',()=>{const message=history.find(x=>String(x.id)===id);void playVoiceMessage(message,voicePlay)});voicePlay.className='message-voice';voicePlay.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.insertBefore(voicePlay,primary.nextElementSibling)}
    voicePlay.textContent=t('播放語音訊息');
   }else voicePlay?.remove();
+  let videoPlay=row.querySelector('.message-video');
+  if(canPlayVideo(m)){
+   if(!videoPlay){videoPlay=button('播放影片',()=>playVideoMessage(history.find(x=>String(x.id)===id),videoPlay));videoPlay.className='message-video';videoPlay.setAttribute('aria-haspopup','dialog');videoPlay.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.insertBefore(videoPlay,primary.nextElementSibling)}
+   videoPlay.textContent=t('播放影片');
+  }else videoPlay?.remove();
   let download=row.querySelector('.message-download');
   if(canDownload(m)){
    if(!download){
@@ -994,7 +1008,7 @@ document.addEventListener('keydown',e=>{
 // Opening a found entity is explicit. Do not add contacts, join chats, or
 // pretend a search result was a known dialog before the user opens it.
 const discoveryUI=createDiscoveryUI({$,t,getAdapter:()=>adapter,getCurrent:()=>current,isBusy:()=>busy||loadingOlder,
- describePeer:forwardLabel,describeMessage:(m,d)=>messageSummary(m,d||currentChat(),[]),canDownload,
+ sponsorReport,describePeer:forwardLabel,describeMessage:(m,d)=>messageSummary(m,d||currentChat(),[]),canDownload,
  canOpen:id=>id===current||!selectedAttachments.length,canJump:(id,mid)=>id!==current||!deletedCurrentIds.has(mid),
  onOpen:(id,d,window,mid)=>void openDiscovered(id,d,window,mid),onDownload:m=>void downloadMessage(m).catch(fail)
 });
@@ -1025,16 +1039,66 @@ async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
+const videoPlayer=createVideoPlayer({$,t});
+async function addSponsorPicture(a,img,media,width){
+ const pictures=sponsorPictures;
+ try{
+  const blob=await a.sponsorPicture(media,width);if(!blob||pictures!==sponsorPictures)return;
+  pictures.push(img.src=URL.createObjectURL(blob));img.hidden=false;
+ }catch{} // The text is complete without it.
+}
+function adLink(a,ad,clicked){
+ return sponsorLink(t,ad,{review:showLinkReview,onClick:()=>{videoPlayer.pause();if(a===adapter)a.clickSponsor(ad,clicked).catch(()=>{});}});
+}
+function sponsorVideoButton(a,ad){
+ const video=a.sponsorVideoPart&&sponsorVideo(ad);if(!video)return [];
+ const b=button('播放贊助影片',()=>{
+  if(a!==adapter||voiceCaptureActive()||voiceCallActive)return;
+  // Telegram counts opening a video with sound as a click on the media.
+  if(video.sound)a.clickSponsor(ad,{media:true}).catch(()=>{});
+  stopVoicePlayback();void videoPlayer.open({name:sponsorTitle(t,ad,ad.title),opener:b,nodes:adLink(a,ad,{fullscreen:true}),
+   source:{size:video.size,type:video.type,part:(...range)=>a.sponsorVideoPart(ad,...range)}});
+ });
+ b.setAttribute('aria-haspopup','dialog');return [b];
+}
+function canPlayVideo(m){return !!(m?.file?.kind==='影片'&&!m.restricted&&m.file.size>0);}
+function playVideoMessage(m,opener){
+ const a=adapter,id=current;if(!a||!canPlayVideo(m)||voiceCaptureActive()||voiceCallActive)return;
+ stopVoicePlayback();const type=m.raw?.media?.document?.mimeType||'video/mp4';
+ void videoPlayer.open({name:t('影片：{name}',{name:m.file.name}),opener,
+  source:{size:m.file.size,type,part:(...range)=>a.videoPart(id,m,...range)},
+  // Like opening a channel, playing its video needs its sponsored messages.
+  ads:a.videoSponsors&&currentChat()?.type==='channel'?()=>a.videoSponsors(id,m.id):null,
+  watch:()=>sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{})),
+  adText:(ad,watch)=>sponsorText(t,ad,watch),
+  adControls:ad=>[...adLink(a,ad),...sponsorInfo(t,ad),...(ad.canReport?[sponsorReport.button(ad)]:[])]});
+}
+function clearSponsors(){
+ sponsorObserver?.disconnect();for(const url of sponsorPictures)URL.revokeObjectURL(url);sponsorPictures=[];
+ $('sponsors').replaceChildren();$('sponsors').hidden=true;
+}
 async function loadSponsors(id,gen,{preserve=false}={}){
  const a=adapter;
- const clear=()=>{sponsorObserver?.disconnect();$('sponsors').replaceChildren();$('sponsors').hidden=true;};
- if(!preserve)clear();
- if(!a?.sponsors||currentChat()?.type!=='channel')return;
- const ads=await a.sponsors(id);
+ if(!preserve)clearSponsors();
+ const bot=!!currentChat()?.bot;
+ if(!a?.sponsors||!bot&&currentChat()?.type!=='channel')return;
+ // Only channels must stay closed when their sponsored messages cannot be loaded.
+ // The setting can change meanwhile, which makes the answer out of date.
+ let ads,version;
+ do{version=sponsorVersion;ads=await(bot?a.sponsors(id).catch(()=>[]):a.sponsors(id));}while(version!==sponsorVersion&&a===adapter);
  if(gen!==generation||a!==adapter||id!==current)return;
- if(preserve)clear();
- sponsorObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting&&entry.intersectionRatio>.5){const ad=ads[Number(entry.target.dataset.ad)];sponsorObserver.unobserve(entry.target);a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')});}},{threshold:.5});
- $('sponsors').hidden=!ads.length;ads.forEach((ad,i)=>{const card=document.createElement('section');card.dataset.ad=i;const h=document.createElement('strong');h.textContent=t('贊助訊息：{name}',{name:ad.title});const p=document.createElement('p');p.textContent=ad.message;card.append(h,p);let safe;try{const u=new URL(ad.url);if(u.protocol==='https:'||u.protocol==='http:')safe=u.href;}catch{}if(safe){const link=document.createElement('a');link.href=safe;link.target='_blank';link.rel='noopener noreferrer';link.textContent=(ad.buttonText||t('開啟'))+t('（新分頁）');link.addEventListener('click',()=>{if(a===adapter)a.clickSponsor(ad).catch(()=>{})});card.append(link)}$('sponsors').append(card);sponsorObserver.observe(card)});
+ if(preserve){
+  const focused=$('sponsors').contains(document.activeElement);clearSponsors();if(focused)focusHistory();
+ }
+ // Telegram places them above the messages of a bot, and below those of a channel.
+ $(bot?'history':'composer').before($('sponsors'));
+ sponsorObserver=sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')}));
+ $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section');card.append(...sponsorText(t,ad,sponsorObserver));
+  for(const [media,width,alt] of [[ad.photo,160,''],[ad.media,800,ad.media?.document?'贊助影片的靜態畫面':'贊助訊息的圖片']])if(media&&a.sponsorPicture){
+   const img=document.createElement('img');img.alt=alt&&t(alt);img.className=alt?'sponsorMedia':'sponsorPhoto';img.hidden=true;card.append(img);void addSponsorPicture(a,img,media,width);
+  }
+  card.append(...sponsorVideoButton(a,ad),...adLink(a,ad),...sponsorInfo(t,ad));if(ad.canReport)card.append(sponsorReport.button(ad));
+  $('sponsors').append(card)});
 }
 async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
  if(String(id)!==current)clearTyping();
@@ -1261,7 +1325,7 @@ async function playVoiceMessage(m,opener){
 $('closeVoicePlayback').addEventListener('click',stopVoicePlayback);
 let linkReviewOpener=null;
 function showLinkReview(link,opener){
- const review=reviewMessageLink(link),d=$('linkReviewDialog');if(!review||d.open||document.querySelector('dialog[open]'))return;
+ const review=reviewMessageLink(link),d=$('linkReviewDialog');if(!review||d.open||document.querySelector('dialog[open]:not(#videoDialog)'))return;
  linkReviewOpener=opener;
  $('linkReviewLabel').textContent=review.label;$('linkReviewHost').textContent=review.host;$('linkReviewUrl').textContent=review.url;
  $('linkReviewWarnings').replaceChildren(...review.warnings.map(key=>{const li=document.createElement('li');li.textContent=t(key);return li}));
@@ -1740,7 +1804,7 @@ function resetClientUi(){
  pendingSends.clear();renderPendingSend();
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
- settingsUi.close({returnFocus:false});forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ settingsUi.close({returnFocus:false});sponsorReport.close();videoPlayer.close();forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;clearSponsors();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  // Another tab may own the shared remembered database; do not erase it
@@ -1880,7 +1944,8 @@ for(const dialog of document.querySelectorAll('dialog')){
  dialog.addEventListener('keydown',e=>{
   if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey||!dialog.open||e.isComposing)return;
   const stops=[...dialog.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length);
-  if(!stops.length)return;
+  // Its own controls are inside the player, and only the browser can move between them.
+  if(!stops.length||document.activeElement?.tagName==='VIDEO')return;
   const first=stops[0],last=stops.at(-1),active=document.activeElement;
   if(e.shiftKey&&(active===first||!stops.includes(active))){e.preventDefault();last.focus();}
   else if(!e.shiftKey&&active===last){e.preventDefault();first.focus();}

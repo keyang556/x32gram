@@ -79,16 +79,17 @@ export function createDiscoveryAdapter({client,Api,utils,map,formatDialog,normal
   },
   findPeers:async query=>{
    const value=discoveryQuery(query),q=value.replace(/^@/,'');if(!q)throw Error('DISCOVERY_QUERY_INVALID');
-   if(value.startsWith('@')&&/^[A-Za-z0-9_]{3,32}$/.test(q)){
-    const response=await client.invoke(new Api.contacts.ResolveUsername({username:q}));
-    const id=safePeer(getPeerId,response?.peer),d=id?dialogOf(id,entitiesOf(response)):null;
-    return {rows:d?[d]:[],limited:false};
-   }
-   const response=await client.invoke(new Api.contacts.Search({q,limit:DISCOVERY_LIMIT}));
-   const entities=entitiesOf(response),rows=[],seen=new Set();
-   for(const p of [...(response?.myResults||[]),...(response?.results||[])].slice(0,DISCOVERY_LIMIT)){
-    const id=safePeer(getPeerId,p);if(!id||seen.has(id))continue;seen.add(id);
-    const d=dialogOf(id,entities);if(d)rows.push(d);
+   const exact=value.startsWith('@')&&/^[A-Za-z0-9_]{3,32}$/.test(q);
+   // The search still works when the sponsored results cannot be loaded.
+   const [response,sponsored]=await Promise.all([client.invoke(exact?new Api.contacts.ResolveUsername({username:q}):new Api.contacts.Search({q,limit:DISCOVERY_LIMIT})),client.invoke(new Api.contacts.GetSponsoredPeers({q})).catch(()=>null)]);
+   const entities=new Map([...entitiesOf(sponsored),...entitiesOf(response)]),rows=[],seen=new Set();
+   // Telegram's order: own results, sponsored results, other results. A full page
+   // of own results still leaves room for the sponsored ones.
+   const ads=(sponsored?.peers||[]).slice(0,DISCOVERY_LIMIT);
+   for(const p of [...(exact?[response?.peer].filter(Boolean):response?.myResults||[]).slice(0,DISCOVERY_LIMIT-ads.length),...ads,...(response?.results||[])].slice(0,DISCOVERY_LIMIT)){
+    const ad=p.className==='SponsoredPeer'?p:null,id=safePeer(getPeerId,ad?ad.peer:p);if(!id||seen.has(id))continue;
+    const d=dialogOf(id,entities);if(!d)continue;
+    seen.add(id);rows.push(ad?{...d,sponsored:ad}:d);
    }
    return {rows,limited:rows.length>=DISCOVERY_LIMIT};
   },

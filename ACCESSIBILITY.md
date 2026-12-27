@@ -238,3 +238,27 @@ Reviewed against Community-Access/accessibility-agents revision `a538edc` with t
 Native labelled Premium account checkbox, visible cross-device scope, status announcement and fresh verified server readback; never suppress official ads locally. The sponsor display uses a separately labelled complementary landmark after message history without additional message headings or automatic speech, maintaining ordinary Tab access and view/click reporting. Reviewed forms, keyboard, and live-region guidance; real ads and physical AT need live verification.
 
 Final integrated Chromium 158 synthetic demo: composer editing/cancel/save and message navigation passed (axe 0 violations/29 passes); forum picker/reader passed (0/21, 0/19); vote/create/mobile vote passed (0/21, 0/20, 0/21); account sponsored-message setting passed (0 violations, 0 incomplete, 19 passes). No uncaught browser errors in these checks. The static bundle and unit suite were also verified. Not a conformance or live-account claim.
+
+## Sponsored link confirmation (2026-12-26)
+
+Sponsored links outside Telegram's own hosts use the confirmation dialog for links in messages: Cancel has focus first, the actual address is shown, and closing returns focus to the link. Telegram's hosts open directly.
+
+Verification: unit tests cover asking, direct opening, the middle button and one report per opening. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium: Enter, Escape and confirming. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.
+
+## Sponsored message details and reporting (2026-12-26)
+
+Sponsor info is a native details element. Pictures have a text alternative; the small profile picture is decorative. Reporting is a native modal dialog: focus moves to Telegram's question, answers are native buttons, and results and errors are announced inside the dialog. Closing returns focus to the Report button, or to the messages when hiding ads removed it, also when that happens after the dialog was closed.
+
+Verification: unit tests and production build passed. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium at 1280 and 390 pixels. Axe-core WCAG 2.0/2.1/2.2 AA-tagged checks found zero violations in the channel and the report dialog. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.
+
+## Sponsored messages in bot chats and search (2026-12-26)
+
+In bot chats the sponsored region is above the messages; opening the chat still moves focus as chosen in the settings. In people search, a sponsored result says so at the start of its button name. Up and Down move between results, and Tab reaches sponsor info and Report. Hiding ads from there removes these results and moves focus to the results heading. Nothing is announced automatically.
+
+Verification: unit tests and production build passed. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium at 1280 and 390 pixels. Axe-core WCAG 2.0/2.1/2.2 AA-tagged checks found zero violations in the search results. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.
+
+## Video player (2026-12-26)
+
+Play video is a native button beside the message, in the same Tab group as Download. The player is a native modal dialog with the browser's own video controls. Loading, loaded and failure are announced in the dialog, and so is a wait of more than two seconds for the next part during playback. A video that has to be loaded whole has a named progress bar. Focus goes to the player when it is ready, to the title when playback fails, and back to the button on closing. A sponsored message during a channel video appears in its own named region without announcement and without moving focus. Hide appears when Telegram allows it. Using anything in the region pauses the video, so it cannot disappear meanwhile; if it hides by itself while it has focus, focus moves to the player.
+
+Verification: unit tests and production build passed. The built demo, patched with real test videos, one of them 105 MiB and streamed, and synthetic sponsored messages, was operated by keyboard in Chromium at 1280 and 390 pixels and in Firefox at 1280 pixels, including jumping, a late part, and reaching the player from Close with Tab. Axe-core WCAG 2.0/2.1/2.2 AA-tagged checks in Chromium found zero violations. Playing it without streaming was checked in both. WebKit for Windows sends the player's requests past the service worker and plays no video from a Blob, not even without this app, so only the dialog, focus and the failure message were checked there. The accessibility-agents guidance was not run for this change; the checks in this file were used. No screen reader, Safari, phone or real account was tested.
