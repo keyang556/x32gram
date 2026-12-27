@@ -45,6 +45,7 @@ export function createSponsorReportUI({$,t,getAdapter,onHidden,focusFallback}){
  };
 }
 export const sponsorRows=`推薦訊息：{name}|Recommended message: {name}|推荐消息：{name}|Mensaje recomendado: {name}|Рекомендуемое сообщение: {name}|Рекомендоване повідомлення: {name}
+贊助結果：{name}|Sponsored result: {name}|赞助结果：{name}|Resultado patrocinado: {name}|Спонсируемый результат: {name}|Спонсорований результат: {name}
 贊助者資訊|Sponsor info|赞助者信息|Información del patrocinador|Информация о спонсоре|Інформація про спонсора
 贊助訊息的圖片|Picture in the sponsored message|赞助消息的图片|Imagen del mensaje patrocinado|Изображение в спонсируемом сообщении|Зображення у спонсорованому повідомленні
 贊助影片的靜態畫面|Still picture of the sponsored video|赞助视频的静态画面|Imagen fija del vídeo patrocinado|Кадр из спонсируемого видео|Кадр зі спонсорованого відео

@@ -340,13 +340,15 @@ for(const [mode,id,normalize] of [['buffer','bufferExportLimit',normalizeBufferE
  control.addEventListener('change',()=>{exportPrefs[mode]=normalize(control.value);writePreference(id,exportPrefs[mode]);say('設定已儲存');});
 }
 $('streamExportLimit').disabled=!supportsExportStream();
+let sponsorVersion=0;
 async function refreshSponsors(a=adapter){
- if(a!==adapter||!current||currentChat()?.type!=='channel'||$('conversationControls').hidden)return;
+ sponsorVersion++;
+ if(a!==adapter||!current||$('conversationControls').hidden)return;
  try{await loadSponsors(current,generation,{preserve:true});}
  catch{say('目前頻道贊助訊息無法重新整理，請重新開啟頻道。');}
 }
 const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:refreshSponsors});
-const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>void refreshSponsors(),focusFallback:()=>{if(current)focusHistory()}});
+const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>{discoveryUI.removeSponsored();void refreshSponsors()},focusFallback:()=>{if($('discoveryDialog').open)$('discoveryResultsTitle').focus();else if(current)focusHistory()}});
 const settingsUi=createSettingsUI({$,onNavigate:page=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
 let settingsTransferBusy=false;
@@ -999,7 +1001,7 @@ document.addEventListener('keydown',e=>{
 // Opening a found entity is explicit. Do not add contacts, join chats, or
 // pretend a search result was a known dialog before the user opens it.
 const discoveryUI=createDiscoveryUI({$,t,getAdapter:()=>adapter,getCurrent:()=>current,isBusy:()=>busy||loadingOlder,
- describePeer:forwardLabel,describeMessage:(m,d)=>messageSummary(m,d||currentChat(),[]),canDownload,
+ sponsorReport,describePeer:forwardLabel,describeMessage:(m,d)=>messageSummary(m,d||currentChat(),[]),canDownload,
  canOpen:id=>id===current||!selectedAttachments.length,canJump:(id,mid)=>id!==current||!deletedCurrentIds.has(mid),
  onOpen:(id,d,window,mid)=>void openDiscovered(id,d,window,mid),onDownload:m=>void downloadMessage(m).catch(fail)
 });
@@ -1044,12 +1046,18 @@ function clearSponsors(){
 async function loadSponsors(id,gen,{preserve=false}={}){
  const a=adapter;
  if(!preserve)clearSponsors();
- if(!a?.sponsors||currentChat()?.type!=='channel')return;
- const ads=await a.sponsors(id);
+ const bot=!!currentChat()?.bot;
+ if(!a?.sponsors||!bot&&currentChat()?.type!=='channel')return;
+ // Only channels must stay closed when their sponsored messages cannot be loaded.
+ // The setting can change meanwhile, which makes the answer out of date.
+ let ads,version;
+ do{version=sponsorVersion;ads=await(bot?a.sponsors(id).catch(()=>[]):a.sponsors(id));}while(version!==sponsorVersion&&a===adapter);
  if(gen!==generation||a!==adapter||id!==current)return;
  if(preserve){
   const focused=$('sponsors').contains(document.activeElement);clearSponsors();if(focused)focusHistory();
  }
+ // Telegram places them above the messages of a bot, and below those of a channel.
+ $(bot?'history':'composer').before($('sponsors'));
  sponsorObserver=sponsorViewWatch(ad=>a.viewSponsor(ad).catch(()=>{if(a===adapter)say('贊助訊息顯示回報失敗')}));
  $('sponsors').hidden=!ads.length;ads.forEach(ad=>{const card=document.createElement('section'),[start,end]=sponsorObserver.marks(ad);const h=document.createElement('strong');h.textContent=sponsorTitle(t,ad,ad.title);const p=document.createElement('p');p.textContent=ad.message;card.append(start,h,p,end);
   for(const [media,width,alt] of [[ad.photo,160,''],[ad.media,800,ad.media?.document?'贊助影片的靜態畫面':'贊助訊息的圖片']])if(media&&a.sponsorPicture){

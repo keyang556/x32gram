@@ -1,17 +1,19 @@
 import {installResultNavigation} from './list-keyboard.mjs';
 import {DISCOVERY_LIMIT,DISCOVERY_PAGE_LIMIT,discoveryQuery,validGlobalCursor} from './discovery.mjs';
+import {sponsorViewWatch} from './sponsor-view.mjs';
+import {sponsorInfo} from './sponsor-ui.mjs';
 import {boundedReplyContext} from './chat-actions.mjs';
 
-export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer,describeMessage,canDownload,onOpen,onDownload,canOpen=()=>true,canJump=()=>true}){
+export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer,describeMessage,canDownload,onOpen,onDownload,sponsorReport,canOpen=()=>true,canJump=()=>true}){
  const d=$('discoveryDialog'),title=$('discoveryTitle'),hint=$('discoveryHint'),form=$('discoveryForm'),query=$('discoveryQuery'),
  qWrap=$('discoveryQueryWrap'),kWrap=$('discoveryKindWrap'),kind=$('discoveryKind'),submit=$('discoverySubmit'),contactBtn=$('discoveryContacts'),
  results=$('discoveryResults'),heading=$('discoveryResultsTitle'),more=$('discoveryMore'),status=$('discoveryStatus'),error=$('discoveryError');
- let state=null,serial=0;
- installResultNavigation({input:query,results:results,enabled:()=>!!state&&!state.pending&&d.open});
+ let state=null,serial=0,sponsorObserver=null;
+ installResultNavigation({input:query,results:results,selector:'li > button:first-of-type',enabled:()=>!!state&&!state.pending&&d.open});
  const valid=s=>!!s&&state===s&&d.open&&s.a===getAdapter()&&(s.mode!=='shared'||s.id===getCurrent());
  const note=(key,vars)=>{status.textContent=t(key,vars)};
  const problem=key=>{error.textContent=t(key)};
- function clearResults(){heading.hidden=true;results.replaceChildren();more.hidden=true;more.disabled=true}
+ function clearResults(){sponsorObserver?.disconnect();heading.hidden=true;results.replaceChildren();more.hidden=true;more.disabled=true}
  function setBusy(s,v){
   s.pending=v;form.setAttribute('aria-busy',String(v));results.setAttribute('aria-busy',String(v));
   for(const b of [submit,more,contactBtn,...results.querySelectorAll('button')])b.setAttribute('aria-disabled',String(v));
@@ -35,6 +37,7 @@ export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer
  }
  const actionButton=(label,click)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',click);return b};
  function render(s,response){
+  sponsorObserver?.disconnect();sponsorObserver=sponsorViewWatch(ad=>s.a.viewSponsor(ad).catch(()=>{}));
   const fragment=document.createDocumentFragment(),rows=s.mode==='peers'||s.contacts?response.rows:response.matches;
   for(const result of Array.from(rows||[]).slice(0,DISCOVERY_LIMIT)){
    const row=s.mode==='shared'?{dialog:null,message:result}:s.mode==='peers'||s.contacts?{dialog:result,message:null}:result;
@@ -42,9 +45,13 @@ export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer
    // Only the adapter's wrapped peer and message identities can be selected.
    if(s.mode==='shared'&&(!Number.isInteger(m?.id)||m.id<=0))continue;
    if(s.mode!=='shared'&&(typeof peer?.id!=='string'||!peer.id||m&&(!Number.isInteger(m.id)||m.id<=0)))continue;
-   const li=document.createElement('li');
-   const label=m?(peer?[describePeer(peer),describeMessage(m,peer)].filter(Boolean).join(' · '):describeMessage(m,null)):describePeer(peer);
+   const li=document.createElement('li'),ad=!m&&peer.sponsored;
+   const label=ad?t('贊助結果：{name}',{name:describePeer(peer)}):m?(peer?[describePeer(peer),describeMessage(m,peer)].filter(Boolean).join(' · '):describeMessage(m,null)):describePeer(peer);
    const b=actionButton(label,()=>void activate(s,row));li.append(b);
+   if(ad){
+    const [start,end]=sponsorObserver.marks(ad);li.dataset.sponsored='';b.before(start);
+    li.append(end,...sponsorInfo(t,ad),sponsorReport.button(ad));
+   }
    if(s.mode==='shared'&&m&&canDownload(m)){
     const dl=actionButton(t('下載 {filename}',{filename:m.file.name}),()=>{
      if(!valid(s)||s.pending||isBusy()||!canJump(s.id,m.id))return;
@@ -88,7 +95,10 @@ export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer
  async function activate(s,{dialog:peer,message:m}){
   if(!valid(s)||s.pending||isBusy())return;
   const id=s.mode==='shared'?s.id:peer?.id;if(!id||!canOpen(id)){problem('請先傳送或移除目前選取的附件，再切換聊天室。');return}
-  if(!m){close({jump:true});onOpen(id,peer,null,null);return}
+  if(!m){
+   const {sponsored,...details}=peer;if(sponsored)s.a.clickSponsor(sponsored).catch(()=>{});
+   close({jump:true});onOpen(id,details,null,null);return;
+  }
   if(!canJump(id,m.id))return;
   const token=++serial;s.invalidated=false;setBusy(s,true);error.textContent='';note('正在載入搜尋結果…');
   try{
@@ -110,5 +120,12 @@ export function createDiscoveryUI({$,t,getAdapter,getCurrent,isBusy,describePeer
  d.addEventListener('cancel',e=>{e.preventDefault();close()});
  d.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();close()}});
  d.addEventListener('close',()=>{if(!d.open&&state){const s=state;state=null;serial++;clearResults();query.value='';status.textContent='';error.textContent='';hint.textContent='';if(s.opener?.isConnected)s.opener.focus()}});
- return {open,close};
+ function removeSponsored(){
+  const rows=results.querySelectorAll('[data-sponsored]');if(!rows.length)return;
+  const focused=[...rows].some(li=>li.contains(document.activeElement));
+  for(const li of rows)li.remove();
+  if(focused)heading.focus();
+  note('顯示 {count} 個結果。',{count:results.children.length});
+ }
+ return {open,close,removeSponsored};
 }

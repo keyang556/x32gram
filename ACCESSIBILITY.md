@@ -250,3 +250,9 @@ Verification: unit tests cover asking, direct opening, the middle button and one
 Sponsor info is a native details element. Pictures have a text alternative; the small profile picture is decorative. Reporting is a native modal dialog: focus moves to Telegram's question, answers are native buttons, and results and errors are announced inside the dialog. Closing returns focus to the Report button, or to the messages when hiding ads removed it, also when that happens after the dialog was closed.
 
 Verification: unit tests and production build passed. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium at 1280 and 390 pixels. Axe-core WCAG 2.0/2.1/2.2 AA-tagged checks found zero violations in the channel and the report dialog. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.
+
+## Sponsored messages in bot chats and search (2026-12-26)
+
+In bot chats the sponsored region is above the messages; opening the chat still moves focus as chosen in the settings. In people search, a sponsored result says so at the start of its button name. Up and Down move between results, and Tab reaches sponsor info and Report. Hiding ads from there removes these results and moves focus to the results heading. Nothing is announced automatically.
+
+Verification: unit tests and production build passed. The built demo, patched in the browser with synthetic sponsored messages, was operated by keyboard in Chromium at 1280 and 390 pixels. Axe-core WCAG 2.0/2.1/2.2 AA-tagged checks found zero violations in the search results. The accessibility-agents guidance was not run; the checks in this file were used. No screen reader, other browser, phone or real account was tested for this change.

@@ -44,7 +44,7 @@ test('peer discovery resolves exact username, uses no contact mutation, and igno
  assert.equal(f.map.has('2'),false);
  assert.deepEqual((await f.adapter.findPeers('user')).rows.map(d=>d.id),['1','2']);
  assert.equal(f.map.has('3'),false);
- assert.deepEqual(f.requests.map(r=>r.className),['contacts.ResolveUsername','contacts.Search']);
+ assert.deepEqual(f.requests.map(r=>r.className),['contacts.ResolveUsername','contacts.Search','contacts.GetSponsoredPeers']);
 });
 test('contact browsing caches one capped snapshot across pages and shares exact peer actions',async()=>{
  const f=fixture(req=>{assert.equal(req.className,'contacts.GetContacts');return {users:Array.from({length:31},(_,i)=>user(i+1))}});
@@ -70,4 +70,17 @@ test('offline demo supports global search, unknown chat and shared file/link bro
  const found=(await d.findPeers('@demo_contact')).rows[0];assert.equal(found.id,'7');
  assert.deepEqual(await d.messages(found.id),[]);
  assert.ok((await d.send(found.id,'hello',null,null,()=>{})).id);
+});
+test('sponsored peers sit between own and other results, and never stop a search',async()=>{
+ const ad=new Api.SponsoredPeer({randomId:Buffer.from([1]),peer:peer(2),sponsorInfo:'Info'});let sponsored=()=>({peers:[ad],users:[user(2)],chats:[]});
+ const f=fixture(req=>req.className==='contacts.GetSponsoredPeers'?sponsored():{myResults:[peer(1)],results:[peer(2),peer(3)],users:[user(1),user(2),user(3)],chats:[]});
+ const {rows}=await f.adapter.findPeers('user');
+ assert.deepEqual(rows.map(d=>[d.id,d.sponsored]),[['1',undefined],['2',ad],['3',undefined]]);
+ sponsored=()=>{throw Error('offline')};
+ assert.deepEqual((await f.adapter.findPeers('user')).rows.map(d=>[d.id,d.sponsored]),[['1',undefined],['2',undefined],['3',undefined]]);
+});
+test('a full page of own results leaves room for sponsored ones',async()=>{
+ const own=Array.from({length:30},(_,i)=>i+1),ad=new Api.SponsoredPeer({randomId:Buffer.from([1]),peer:peer(40)});
+ const f=fixture(req=>req.className==='contacts.GetSponsoredPeers'?{peers:[ad],users:[user(40)],chats:[]}:{myResults:own.map(peer),results:[],users:own.map(user),chats:[]});
+ const {rows}=await f.adapter.findPeers('user');assert.equal(rows.length,30);assert.equal(rows.at(-1).sponsored,ad);
 });
