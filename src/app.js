@@ -2,6 +2,8 @@ import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
 import {createForumUI} from './forum-ui.mjs';
+import {createComposerDrafts,ordinaryDraft} from './composer-draft.mjs';
+import {snapshotEntities,getEditEntities,remapComposeEntities,applyComposeFormat,clearComposeStyles} from './composer-entities.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
 import {installSelectNavigation} from './list-keyboard.mjs';
@@ -185,6 +187,7 @@ function updateAppConfigStatus(){ $('appConfigStatus').textContent=t(deploymentC
 }
 restoreLogin();
 let loadingOlder=false, readTimer=null, lastRead=new Map(), filterTimer=null, incomingTimer=null, incomingCount=0, lastProgressBucket=-1;
+let composerEntities=[],formatText='',editBaseText=null,editBaseEntities=[];
 let adapter=null, dialogs=[], history=[], current=null, selectedChat=null, selectedMessage=null, replyTo=null, replyTarget=null, editId=null, unsubscribe=null, generation=0, chatLimit=50, busy=false, actionOpener=null, sponsorObserver=null;
 let editKeepsSpoiler=false;
 let localeGeneration=0,chatFolder=0,chatRefreshGeneration=0,currentDetails=null,customFolders=[],folderScan=null,historyWindowEnd=null;
@@ -418,14 +421,44 @@ function clearAttachments(){selectedAttachments=[];selectionRejected=false;$('at
 function updateSendAvailability(){
  refreshComposerName();
  const inactive=busy||voiceCaptureActive();
+ $('cancelReply').disabled=inactive;$('discardSavedEdit').disabled=inactive;
  $('send').disabled=!canSubmitMessage({text:$('messageText').value,files:selectedAttachments,maxBytes:adapter?.uploadLimit??Infinity,editing:!!editId,busy:inactive,ready:!selectionRejected&&!!adapter&&!!current&&!$('conversationControls').hidden});
- $('attachment').disabled=inactive;
+ $('attachment').disabled=inactive||!!editId;
+ $('applyComposerFormat').disabled=inactive;$('clearComposerStyles').disabled=inactive;
+ $('composerFormatKind').disabled=inactive;
  $('removeAttachment').disabled=inactive;$('groupAttachments').disabled=inactive;
  for(const remove of $('attachmentList').querySelectorAll('button'))remove.disabled=inactive;
 }
-$('messageText').addEventListener('input',updateSendAvailability);
-$('attachment').addEventListener('change',()=>{
+function replaceComposerText(text,entities=[]){
+ const value=String(text??'');composerEntities=snapshotEntities(value,entities);formatText=value;$('messageText').value=value;
+}
+function composerDraftChanged(){if(current)document.dispatchEvent(new Event('x32gram-ordinary-draft-change'));}
+function syncComposerFormatting(){
+ const text=$('messageText').value;if(text===formatText)return;
+ try{composerEntities=remapComposeEntities(formatText,text,composerEntities);formatText=text;}
+ catch{ // The textarea always remains usable; malformed formatting is never sent.
+  // Keep its old state and block submission until the user cancels/restores.
+  replaceComposerText(formatText,composerEntities);say('無法保留此格式，已復原原始文字。');
+ }
+}
+$('messageText').addEventListener('input',e=>{if(!e.isComposing)syncComposerFormatting();updateSendAvailability();if(!editId&&!e.isComposing)composerDraftChanged();});
+$('messageText').addEventListener('compositionend',()=>{syncComposerFormatting();updateSendAvailability();if(!editId)composerDraftChanged();});
+$('applyComposerFormat').addEventListener('click',()=>{
  if(busy||voiceCaptureActive())return;
+ syncComposerFormatting();const input=$('messageText'),start=input.selectionStart,end=input.selectionEnd;
+ try{const result=applyComposeFormat(input.value,composerEntities,$('composerFormatKind').value,start,end);
+  if(!result){say('請先選取要套用格式的文字。');input.focus();return;}
+  composerEntities=result;say('已將格式套用至選取的文字。');input.focus();input.setSelectionRange(start,end);if(!editId)composerDraftChanged();
+ }catch{say('無法套用此格式。');input.focus();}
+});
+$('clearComposerStyles').addEventListener('click',()=>{
+ if(busy||voiceCaptureActive())return;syncComposerFormatting();const input=$('messageText'),start=input.selectionStart,end=input.selectionEnd;
+ try{const result=clearComposeStyles(input.value,composerEntities,start,end);if(!result){say('請先選取要套用格式的文字。');input.focus();return;}
+  composerEntities=result;say('已清除選取文字的一般格式；劇透及連結不變。');input.focus();input.setSelectionRange(start,end);if(!editId)composerDraftChanged();
+ }catch{say('無法套用此格式。');input.focus();}
+});
+$('attachment').addEventListener('change',()=>{
+ if(busy||voiceCaptureActive()||editId)return;
  const files=Array.from($('attachment').files);
  $('attachment').value='';if(!files.length)return;
  if(files.length>MAX_ATTACHMENTS){selectedAttachments=[];selectionRejected=true;$('groupAttachments').checked=false;renderAttachments();validateAttachments();refreshVoiceControls();return;}
@@ -803,7 +836,31 @@ async function openSaved(){
   if(saved){$('filter').value='';renderChats();await openChat(saved.id)}else say('找不到聊天');
  }catch(e){fail(e)}
 }
-const drafts=new Map();
+const drafts=createComposerDrafts();
+let parkedAttachments=null;
+function readOrdinaryDraft(){
+ if(editId)return drafts.read(current);
+ syncComposerFormatting();return ordinaryDraft({text:$('messageText').value,replyTo,replyTarget,entities:composerEntities});
+}
+function captureEdit(){syncComposerFormatting();return {text:$('messageText').value,id:editId,keepSpoiler:editKeepsSpoiler,entities:composerEntities,baseText:editBaseText,baseEntities:editBaseEntities};}
+function saveDraft(){if(!current)return;if(editId)drafts.saveEdit(current,captureEdit());else drafts.save(current,readOrdinaryDraft());}
+function showComposerState(){
+ refreshReplyPreview();refreshComposerName();$('cancelReply').hidden=!replyTo&&!editId;$('discardSavedEdit').hidden=!!editId||!current||!drafts.readEdit(current);$('send').textContent=t(editId?'儲存編輯':'傳送');refreshVoiceControls();
+}
+function showOrdinaryDraft(d){
+ const value=ordinaryDraft(d);replaceComposerText(value.text,value.entities);replyTo=null;replyTarget=null;
+ if(value.replyTo){const m=history.find(m=>m.id===value.replyTo)||value.replyTarget;if(m?.id===value.replyTo&&!deletedCurrentIds.has(m.id)){replyTo=m.id;replyTarget=m;}}
+ showComposerState();
+}
+// Cloud sync may update the parked ordinary draft while editing. It must not
+// replace the edit or trigger another outbound draft update.
+function applyOrdinaryDraft(draft){
+ if(!current)return false;
+ const d=ordinaryDraft(draft);try{d.entities=snapshotEntities(d.text,d.entities);}catch{return false;}
+ if(d.replyTo&&(history.find(m=>m.id===d.replyTo)||d.replyTarget)?.id!==d.replyTo)return false;
+ drafts.save(current,d);if(!editId)showOrdinaryDraft(d);return true;
+}
+
 let draftSyncKind='off';
 function renderDraftSync(kind=draftSyncKind){
  draftSyncKind=kind;
@@ -815,10 +872,10 @@ function renderDraftSync(kind=draftSyncKind){
 }
 const draftSync=createDraftSync({
  read:()=>readOrdinaryDraft(),apply:d=>{applyOrdinaryDraft(d);refreshVoiceControls();},
- status:renderDraftSync,canRead:()=>!busy&&!voiceCaptureActive()
+ status:renderDraftSync,canRead:()=>!busy&&!voiceCaptureActive()&&!composerComposing
 });
 function activateCloudDraft(){
- if(!current||$('conversationControls').hidden||currentChat()?.forum)return;
+ if(!current||$('conversationControls').hidden||currentChat()?.forum||currentChat()?.canPost===false)return;
  draftSync.activate(current);
 }
 $('cloudDraftEnabled').addEventListener('change',()=>{
@@ -830,18 +887,41 @@ for(const [id,choose] of [['cloudDraftUseRemote',()=>draftSync.chooseCloud()],['
 }
 document.addEventListener('x32gram-ordinary-draft-change',()=>draftSync.changed());
 
-function saveDraft(){if(current)drafts.set(current,{text:$('messageText').value,replyTo,replyTarget,editId,editKeepsSpoiler});}
 function restoreDraft(){
- const d=drafts.get(current);if(!d)return;
- const editTarget=d.editId&&history.find(m=>m.id===d.editId&&m.out&&!m.rich);
- // Never turn an unavailable spoiler-bearing edit into a new plaintext message.
- if(d.editId&&!editTarget)return;
- $('messageText').value=d.text;
- if(editTarget){editId=d.editId;editKeepsSpoiler=!!(d.editKeepsSpoiler||editTarget.spoiler);$('send').textContent=t('儲存編輯');$('cancelReply').hidden=false}
- else if(d.replyTo){const m=history.find(m=>m.id===d.replyTo)||d.replyTarget;if(m?.id===d.replyTo&&!deletedCurrentIds.has(m.id)){replyTo=m.id;replyTarget=m;$('cancelReply').hidden=false}}
- refreshReplyPreview();refreshComposerName();
+ showOrdinaryDraft(drafts.read(current));const d=drafts.readEdit(current);
+ if(!d)return;
+ const target=history.find(m=>m.id===d.id&&m.out&&!m.rich);
+ if(!target||deletedCurrentIds.has(d.id)){showComposerState();say('原訊息尚未載入，編輯暫存已保留。');return;} // never promote a parked edit to a new message
+ editId=d.id;editKeepsSpoiler=d.keepSpoiler;editBaseText=d.baseText;editBaseEntities=d.baseEntities;replyTo=null;replyTarget=null;replaceComposerText(d.text,d.entities);showComposerState();
 }
-function clearReply(){if(editId&&editKeepsSpoiler)$('messageText').value='';replyTo=null;replyTarget=null;editId=null;editKeepsSpoiler=false;refreshReplyPreview();$('cancelReply').hidden=true;$('send').textContent=t('傳送');refreshVoiceControls()}
+function resetComposerState(){
+ replyTo=null;replyTarget=null;editId=null;editKeepsSpoiler=false;editBaseText=null;editBaseEntities=[];parkedAttachments=null;replaceComposerText('');showComposerState();
+}
+function finishEdit(){
+ if(!editId)return;drafts.removeEdit(current);editId=null;editKeepsSpoiler=false;editBaseText=null;editBaseEntities=[];
+ if(parkedAttachments){selectedAttachments=parkedAttachments.files;selectionRejected=parkedAttachments.rejected;const grouped=parkedAttachments.grouped;parkedAttachments=null;renderAttachments();$('groupAttachments').checked=grouped&&!$('groupAttachmentWrap').hidden;}
+ showOrdinaryDraft(drafts.read(current));validateAttachments();
+}
+function clearReply(){
+ if(editId){finishEdit();return;}
+ const changed=!!replyTo;replyTo=null;replyTarget=null;showComposerState();if(changed)composerDraftChanged();
+}
+function beginEdit(m){
+ if(editId===m.id){focusCompose();return;}
+ if(editId){say('請先儲存或取消目前的編輯。');focusCompose();return;}
+ const parked=drafts.readEdit(current);
+ if(parked&&parked.id!==m.id){say('另有尚未完成的編輯，請先找回原訊息並完成編輯。');focusCompose();return;}
+ const original=ownEditText(m);if(original===null)return;
+ let entities;try{entities=getEditEntities(m,original);}catch{say('此訊息含有尚未支援的格式，無法安全編輯。');return;}
+ drafts.save(current,readOrdinaryDraft());
+ parkedAttachments={files:selectedAttachments.slice(),rejected:selectionRejected,grouped:$('groupAttachments').checked};clearAttachments();
+ replyTo=null;replyTarget=null;editId=m.id;editKeepsSpoiler=parked?.keepSpoiler||!!m.spoiler;editBaseText=parked?.baseText??original;editBaseEntities=parked?.baseEntities??entities;
+ replaceComposerText(parked?.text??original,parked?.entities??entities);showComposerState();focusCompose();
+}
+function beginReply(m){
+ if(editId){say('請先儲存或取消目前的編輯。');focusCompose();return;}
+ replyTo=m.id;replyTarget=m;showComposerState();composerDraftChanged();focusCompose();
+}
 function merge(list){history=mergeMessageWindow(history,withoutDeleted(list),historyWindowEnd)}
 function setHistoryWindow(end=null){historyWindowEnd=end;$('historyWindowNotice').hidden=end===null;}
 async function jumpToOriginal(message){
@@ -924,10 +1004,10 @@ async function openChat(id,{historicalWindow=null,historicalMid=null}={}){
   setPane('conversation');focusChatEntry();
   return;
  }
- if(current&&current!==id&&selectedAttachments.length){say('請先傳送或移除目前選取的附件，再切換聊天室。');$('attachment').focus();return;}
+ if(current&&current!==id&&(selectedAttachments.length||parkedAttachments?.files.length)){if(editId){say('請先儲存或取消目前的編輯。');focusCompose();}else{say('請先傳送或移除目前選取的附件，再切換聊天室。');$('attachment').focus();}return;}
  if(current&&current!==id){clearTimeout(readTimer);queuedRead=null;stopVoicePlayback();if(voiceCaptureActive())cancelVoiceCapture();}
  if(current&&current!==id&&!$('conversationControls').hidden){draftSync.leave();saveDraft();}
- current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;callUi.render();setPane('conversation');chooseChat(id);const gen=++generation;unreadDivider?.remove();earlierDivider?.remove();unreadDivider=earlierDivider=null;entryUnreadSnapshot=unreadSnapshot(currentChat());deletedCurrentIds.clear();clearReply();$('messageText').value='';clearAttachments();history=[];setHistoryWindow();selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
+ current=id;currentDetails=dialogs.find(d=>d.id===id)||currentDetails;callUi.render();setPane('conversation');chooseChat(id);const gen=++generation;unreadDivider?.remove();earlierDivider?.remove();unreadDivider=earlierDivider=null;entryUnreadSnapshot=unreadSnapshot(currentChat());deletedCurrentIds.clear();resetComposerState();clearAttachments();history=[];setHistoryWindow();selectedMessage=null;clearFieldErrors('messageText','attachment');$('conversationTitle').textContent=dialogTitle(currentChat());$('conversationControls').hidden=true;$('conversation').setAttribute('aria-busy','true');say('正在載入聊天…');error('');
  try{
   // Do not open a broadcast channel unless its sponsored messages can also be retrieved.
   await loadSponsors(id,gen);if(gen!==generation)return;
@@ -1175,7 +1255,7 @@ function applyCurrentDeletion(ids){
  for(const mid of ids){
   deletedCurrentIds.add(mid);
   if(deletedCurrentIds.size>512)deletedCurrentIds.delete(deletedCurrentIds.values().next().value);
-  if(replyTo===mid||editId===mid)clearReply();
+  drafts.dropReply(current,mid);if(replyTo===mid||editId===mid)clearReply();
   if(!history.some(m=>m.id===mid))continue;
   const result=afterDeletion(history,mid,selectedMessage);history=result.remaining;selectedMessage=result.selected;changed=true;
   if(voicePlaybackOpener?.closest('#history li')?.querySelector('.message-focus')?.dataset.id===String(mid))stopVoicePlayback();
@@ -1261,8 +1341,8 @@ function showActions(opener){
  const id=current;actionOpener=opener;$('actionSummary').textContent=msgLabel(m);const buttons=$('actionButtons');buttons.replaceChildren();
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
  if(adapter?.batchMessages)action('選取多則訊息',()=>batchUI.open(actionOpener));
- if(!currentChat()?.forum||m.forumTopic===1)action('回覆',()=>{if(editId&&editKeepsSpoiler)$('messageText').value='';editId=null;editKeepsSpoiler=false;replyTo=m.id;replyTarget=m;refreshReplyPreview();$('cancelReply').hidden=false;focusCompose()});
- if(m.out&&m.text&&!m.rich)action('編輯',()=>{const original=ownEditText(m);if(original===null)return;replyTo=null;replyTarget=null;editId=m.id;editKeepsSpoiler=!!m.spoiler;$('messageText').value=original;refreshReplyPreview();$('cancelReply').hidden=false;$('send').textContent=t('儲存編輯');focusCompose()});
+ if(!currentChat()?.forum||m.forumTopic===1)action('回覆',()=>beginReply(m));
+ if(m.out&&m.text&&!m.rich)action('編輯',()=>beginEdit(m));
  if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
  if(canForwardMessage(m,currentChat())&&adapter.forwardMessage)action('轉傳',()=>showForwardPicker(id,m));
  if(!m.restricted&&m.text)action('複製文字',async()=>{await navigator.clipboard.writeText(publicMessageText(m,t));say('已複製')});
@@ -1401,11 +1481,12 @@ $('filter').addEventListener('input',()=>{renderChats();clearTimeout(filterTimer
 $('moreChats').addEventListener('click',async()=>{if(currentFolder()){resumeCustomFolder();return;}chatLimit+=50;try{await refreshChats();say('已載入 {count} 個聊天',{count:dialogs.length})}catch(e){fail(e)}});
 $('prev').addEventListener('click',()=>moveMessage(-1));$('next').addEventListener('click',()=>moveMessage(1));$('actions').addEventListener('click',()=>showActions($('actions')));$('older').addEventListener('click',older);$('refresh').addEventListener('click',refreshHistory);
 $('backChats').addEventListener('click',focusChat);$('toLast').addEventListener('click',goToLatest);$('toCompose').addEventListener('click',focusCompose);
-$('cancelReply').addEventListener('click',()=>{clearReply();focusCompose()});
-$('messageText').addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();focusHistory()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();if(!$('send').disabled)$('composer').requestSubmit()}});
+$('cancelReply').addEventListener('click',()=>{if(busy)return;clearReply();focusCompose()});
+$('discardSavedEdit').addEventListener('click',()=>{if(busy||editId||!current)return;drafts.removeEdit(current);showComposerState();focusCompose();say('已捨棄暫存的編輯。');});
+$('messageText').addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();if(busy)return;if(editId||replyTo){clearReply();focusCompose();}else focusHistory()}else if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();if(!$('send').disabled)$('composer').requestSubmit()}});
 $('composer').addEventListener('submit',async e=>{
  e.preventDefault();if(busy||!adapter||!current||voiceCaptureActive())return;
- const text=$('messageText').value,files=selectedAttachments.slice(),a=adapter,id=current,gen=generation,reply=replyTo,wasEditing=!!editId;
+ syncComposerFormatting();const text=$('messageText').value,files=selectedAttachments.slice(),a=adapter,id=current,gen=generation,reply=replyTo,wasEditing=!!editId,entities=composerEntities.slice();
  clearFieldErrors('messageText','attachment');error('');$('attachmentStatus').textContent='';
  if(selectionRejected){validateAttachments();$('attachment').focus();return;}
  if(!text.trim()&&!files.length){fieldError('messageText','請輸入訊息或選擇附件。');say('訊息未傳送：請輸入文字或選擇附件。');focusCompose();return;}
@@ -1415,8 +1496,8 @@ $('composer').addEventListener('submit',async e=>{
   if(files.length){
    const signal=startTransfer(),group=!!(files.length>1&&$('groupAttachments').checked&&a.sendAttachmentGroup);
    const result=await sendAttachmentBatch({files,text,group,signal,
-    sendOne:(file,caption,upload,commit)=>a.sendAttachment(id,file,caption,reply,upload,signal,commit),
-    sendGroup:(items,caption,upload,commit)=>a.sendAttachmentGroup(id,items,caption,reply,upload,signal,commit),
+    sendOne:(file,caption,upload,commit)=>a.sendAttachment(id,file,caption,reply,upload,signal,commit,{entities:caption?entities:[]}),
+    sendGroup:(items,caption,upload,commit)=>a.sendAttachmentGroup(id,items,caption,reply,upload,signal,commit,{entities:caption?entities:[]}),
     onProgress:progress,
     onStage:({index,total,committing,group})=>{
      if(a!==adapter||gen!==generation)return;
@@ -1428,8 +1509,8 @@ $('composer').addEventListener('submit',async e=>{
    for(const row of result.sent)updateFolderMessage(id,row);
    merge(result.sent);renderHistory();
    selectedAttachments=result.remaining;$('attachment').value='';renderAttachments();
-   if(result.captionConsumed)$('messageText').value='';
-   if(!selectedAttachments.length){$('groupAttachments').checked=false;clearReply();drafts.delete(id);}else saveDraft();
+   if(result.captionConsumed)replaceComposerText('');
+   if(!selectedAttachments.length){$('groupAttachments').checked=false;clearReply();drafts.remove(id);}else saveDraft();composerDraftChanged();
    if(result.sent.length)sounds.play(outgoingSoundEvent(soundSettings,!!reply));
    const stopped=result.failed||result.canceled||result.uncertain.length;
    const status=stopped?t('附件傳送已停止。已確認 {sent} 個，保留 {remaining} 個尚未傳送的附件。',{sent:result.sent.length,remaining:result.remaining.length}):t('已傳送 {count} 個附件。',{count:result.sent.length});
@@ -1437,12 +1518,12 @@ $('composer').addEventListener('submit',async e=>{
    $('attachmentStatus').textContent=status+uncertain;
    if(document.activeElement===$('cancelTransfer')||document.activeElement===document.body||document.activeElement===$('send')||document.activeElement===$('messageText'))focusCompose();
   }else{
-   const m=wasEditing?await a.edit(id,editId,text,{keepSpoiler:editKeepsSpoiler}):await a.send(id,text,null,reply);
+   const m=wasEditing?await a.edit(id,editId,text,{keepSpoiler:editKeepsSpoiler,expectedText:editBaseText,expectedEntities:editBaseEntities,entities}):await a.send(id,text,null,reply,undefined,undefined,{entities});
    if(a!==adapter||gen!==generation)return;
    if(!wasEditing)updateFolderMessage(id,m);
-   merge([m]);renderHistory();$('messageText').value='';clearAttachments();clearReply();drafts.delete(id);say('訊息已傳送或更新');if(!wasEditing)sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
+   merge([m]);renderHistory();if(wasEditing)finishEdit();else{replaceComposerText('');clearAttachments();clearReply();drafts.remove(id);composerDraftChanged();}say('訊息已傳送或更新');if(!wasEditing)sounds.play(outgoingSoundEvent(soundSettings,!!reply));focusCompose();
   }
- }catch(e){if(transferController?.signal.aborted&&!completeUpload)say('傳輸已取消');else fail(e)}
+ }catch(e){if(e.message==='COMPOSER_EDIT_CHANGED'){say('原始訊息已在其他裝置更新；請取消編輯後重新載入。');}else if(e.message==='COMPOSER_FORMAT_UNSUPPORTED'){say('此訊息含有尚未支援的格式，無法安全編輯。');}else if(transferController?.signal.aborted&&!completeUpload)say('傳輸已取消');else fail(e)}
  finally{busy=false;$('messageText').readOnly=false;finishTransfer();refreshVoiceControls();}
 });
 // Reconnect, folder-order changes and update gaps trigger a debounced,
@@ -1540,7 +1621,7 @@ function resetClientUi(){
  draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
- settingsUi.close({returnFocus:false});forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');$('messageText').value='';clearAttachments();$('filter').value='';clearReply();restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ settingsUi.close({returnFocus:false});forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;sponsorObserver?.disconnect();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  // Another tab may own the shared remembered database; do not erase it

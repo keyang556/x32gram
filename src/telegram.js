@@ -2,7 +2,8 @@ import {createSponsoredAccountAdapter} from './sponsored-settings.mjs';
 import {normalizeDraft,apiDraft} from './draft-sync.mjs';
 import {createForumAdapter,forumTopicId} from './forum-topics.mjs';
 import {createDiscoveryAdapter} from './discovery.mjs';
-import {normalizeMessageSpoilers,editedSpoilerRanges} from './message-spoilers.mjs';
+import {normalizeMessageSpoilers} from './message-spoilers.mjs';
+import {buildTelegramEntities,deriveEditedEntities} from './composer-entities.mjs';
 import {createBatchAdapter} from './batch-adapter.mjs';
 import {canonicalPeerId,exactDialogWrapper,boundedPeerLookup,newMessageDeduper,checkedReadback,MAX_RECONCILE_MESSAGES} from './live-sync.mjs';
 import {attachmentError,groupedAttachmentId} from './attachment-batch.mjs';
@@ -286,16 +287,16 @@ async function connectedAdapter(client,me){
     }
     return {updated,deleted};
    },
-   sendAttachment:async(id,file,text,replyTo,progress,signal,commit)=>{
+   sendAttachment:async(id,file,text,replyTo,progress,signal,commit,{entities=[]}={})=>{
     await verifyForumReply(id,replyTo);
     const target=peer(id),input=await uploadAttachment(file,progress,signal);
     const request=new Api.messages.SendMedia({peer:target,media:uploadedDocument(file,input),
-     message:text,entities:[],replyTo:attachmentReply(replyTo),randomId:helpers.generateRandomLong(true)});
+     message:text,entities:buildTelegramEntities(Api,text,entities),replyTo:attachmentReply(replyTo),randomId:helpers.generateRandomLong(true)});
     abortIfRequested(signal);commit();
     const result=await client.invoke(request);
     return verifyAttachment(id,client._getResponseMessage(request,result,target));
    },
-   sendAttachmentGroup:async(id,files,text,replyTo,progress,signal,commit)=>{
+   sendAttachmentGroup:async(id,files,text,replyTo,progress,signal,commit,{entities=[]}={})=>{
     await verifyForumReply(id,replyTo);
     if(attachmentError(files,uploadLimit)||files.length<2)throw Error('FILE_GROUP_INVALID');
     const target=peer(id),size=files.reduce((n,f)=>n+f.size,0),multiMedia=[];
@@ -310,7 +311,7 @@ async function connectedAdapter(client,me){
      if(media?.className!=='MessageMediaDocument'||media.document?.className!=='Document')throw Error('FILE_GROUP_MEDIA_INVALID');
      multiMedia.push(new Api.InputSingleMedia({
       media:new Api.InputMediaDocument({id:utils.getInputDocument(media.document)}),
-      randomId:helpers.generateRandomLong(true),message:i===0?text:'',entities:[]
+      randomId:helpers.generateRandomLong(true),message:i===0?text:'',entities:i===0?buildTelegramEntities(Api,text,entities):[]
      }));
      completed+=file.size;progress(completed/size);
     }
@@ -320,9 +321,9 @@ async function connectedAdapter(client,me){
     if(!Array.isArray(rows)||rows.length!==files.length)throw Error('FILE_GROUP_UNCONFIRMED');
     return rows.map(row=>verifyAttachment(id,row));
    },
-   send:async(id,text,file,replyTo,progress,signal)=>{
+   send:async(id,text,file,replyTo,progress,signal,{entities=[]}={})=>{
     await verifyForumReply(id,replyTo);
-    if(!file)return normalize(await client.sendMessage(peer(id),{message:text,replyTo,formattingEntities:[]}),map.get(id));
+    if(!file)return normalize(await client.sendMessage(peer(id),{message:text,replyTo,formattingEntities:buildTelegramEntities(Api,text,entities)}),map.get(id));
     abortIfRequested(signal);
     if(file.size<=0||file.size>uploadLimit)throw Error('FILE_SIZE_INVALID');
     let input=file;
@@ -340,7 +341,7 @@ async function connectedAdapter(client,me){
     const onProgress=value=>{onProgress.isCanceled=!!signal?.aborted;progress(value);};
     signal?.addEventListener('abort',()=>{onProgress.isCanceled=true},{once:true});
     return normalize(await client.sendFile(peer(id),{file:input,caption:text,replyTo,forceDocument:true,
-     formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeFilename({fileName:file.name})]}),map.get(id));
+     formattingEntities:buildTelegramEntities(Api,text,entities),progressCallback:onProgress,attributes:[new Api.DocumentAttributeFilename({fileName:file.name})]}),map.get(id));
    },
    sendVoice:async(id,prepared,replyTo,progress,signal)=>{
     await verifyForumReply(id,replyTo);
@@ -354,11 +355,10 @@ async function connectedAdapter(client,me){
     return normalize(await client.sendFile(peer(id),{file,caption:'',replyTo,voiceNote:true,forceDocument:false,
      formattingEntities:[],progressCallback:onProgress,attributes:[new Api.DocumentAttributeAudio({duration:prepared.duration,voice:true})]}),map.get(id));
    },
-   edit:async(id,mid,text,{keepSpoiler=false}={})=>{
+   edit:async(id,mid,text,{keepSpoiler=false,expectedText,expectedEntities,entities}={})=>{
     const input=peer(id),original=Array.from(await client.getMessages(input,{ids:[mid]})).find(m=>m?.className==='Message'&&m.id===mid&&m.peerId&&String(utils.getPeerId(m.peerId))===String(id));
     if(!original?.out||original.richMessage)throw Error('MESSAGE_EDIT_NOT_ALLOWED');
-    const ranges=editedSpoilerRanges({originalText:original.message,entities:original.entities,newText:text,keepSpoiler});
-    const formattingEntities=ranges.map(([offset,end])=>new Api.MessageEntitySpoiler({offset,length:end-offset}));
+    const formattingEntities=buildTelegramEntities(Api,text,deriveEditedEntities({originalText:original.message,originalEntities:original.entities||[],newText:text,keepSpoiler,expectedText,expectedEntities,entities}));
     return normalize(await client.editMessage(input,{message:mid,text,formattingEntities}),map.get(id));
    },
    deleteOptions:(id,m)=>{const d=deletionDialog(id);return d?deletionScopes(m,d):[];},
