@@ -29,3 +29,8 @@ test('Message summaries localize metadata but preserve user text, file extension
  assert.match(label,/Bob, Reply to Alice, .+a\.exe, 12 B, 我的訊息, Original message: 原始訊息/);
  setLocale('zh-Hant');
 });
+test('new keyboard help is translated in all six catalogs',()=>{
+ const keys=['聚焦聊天室清單時，按聊天室名稱的首字母可跳轉；重複按同一字母可循環瀏覽符合的已載入聊天室。','訊息操作及聊天室選單：上／下鍵循環瀏覽選項，Home／End 移至首尾，Enter 或空白鍵啟用，Esc 關閉。'];
+ for(const {code} of LANGUAGES){setLocale(code);for(const key of keys){assert.ok(t(key));if(code!=='zh-Hant')assert.notEqual(t(key),key)}}
+ setLocale('zh-Hant');
+});

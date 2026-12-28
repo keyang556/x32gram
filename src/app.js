@@ -13,7 +13,7 @@ import {createPollUI} from './poll-ui.mjs';
 import {createSendAttempt,runSendAttempt,canRetrySend,reviewSend} from './reliable-send.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
 import {createLocalLock} from './local-lock.mjs';
-import {installSelectNavigation} from './list-keyboard.mjs';
+import {installSelectNavigation,chatLetterKey,nextChatByLetter,installActionNavigation} from './list-keyboard.mjs';
 import {createDiscoveryUI} from './discovery-ui.mjs';
 import {createBatchUI} from './batch-ui.mjs';
 import {sortedRecentDialogs,focusReadTarget,MAX_RECONCILE_MESSAGES} from './live-sync.mjs';
@@ -598,6 +598,7 @@ function renderChats(){
  list.querySelectorAll('li:not(:has(button[data-id]))').forEach(n=>n.remove());let cursor=list.firstElementChild;
  for(const d of filtered){let li=oldRows.get(d.id),b=li?.querySelector('button');if(li){oldRows.delete(d.id)}else{li=document.createElement('li');li.setAttribute('role','listitem');b=button('',()=>openChat(d.id));b.dataset.id=d.id;b.addEventListener('focus',()=>chooseChat(d.id));li.append(b)}
  
+ b.dataset.chatName=dialogName(d);
  const type=t(d.type==='group'?'群組':d.type==='channel'?'頻道':'個人聊天');
  const label=[dialogName(d),type,...dialogBadges(d,t),current===d.id?t('目前開啟的聊天'):''].filter(Boolean).join(chatSeparator());if(b.textContent!==label)b.textContent=label; b.removeAttribute('aria-label');
  b.setAttribute('aria-controls','conversation');
@@ -1525,6 +1526,8 @@ function showActions(opener){
 }
 $('actionsDialog').addEventListener('close',()=>{if(document.activeElement===document.body){if(actionOpener?.isConnected)actionOpener.focus();else if(conversationVisible()&&selectedMessage)chooseMsg(selectedMessage,true);}});
 $('closeActions').addEventListener('click',closeActions);
+installActionNavigation($('actionsDialog'));
+installActionNavigation($('chatMenuDialog'));
 // Handle browser/AT-delivered Shift+F10 in capture phase before focus moves.
 let contextKey=null,contextSuppressUntil=0;
 function ownedContextTarget(target){
@@ -1561,7 +1564,18 @@ document.addEventListener('contextmenu',e=>{
  // Preserve deliberate pointer browser menus on independent links and inputs.
  if(!active&&target&&keyboardContextMenuEvent(e)){interceptContext(e);if(!busy&&!loadingOlder)openOwnedContext(target);}
 },{capture:true});
-$('chatList').addEventListener('keydown',e=>movement($('chatList'),e,chooseChat,(e,b)=>{if(e.key==='ArrowRight'){e.preventDefault();openChat(b.dataset.id)}}));
+$('chatList').addEventListener('keydown',e=>{
+ const list=$('chatList'),key=chatLetterKey(e);
+ if(key){
+  const rows=[...list.querySelectorAll('button[data-id]')];
+  const index=rows.indexOf(e.target);
+  if(index<0)return;
+  const next=nextChatByLetter(key,index,rows.map(b=>b.dataset.chatName));
+  if(next>=0){e.preventDefault();chooseChat(rows[next].dataset.id,true);}
+  return;
+ }
+ movement(list,e,chooseChat,(e,b)=>{if(e.key==='ArrowRight'){e.preventDefault();openChat(b.dataset.id)}});
+});
 $('history').addEventListener('keydown',e=>{
  if(e.target===unreadDivider?.firstElementChild&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){
   const b=unreadBoundary(history,entryUnreadSnapshot);if(!b)return;
