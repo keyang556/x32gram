@@ -72,7 +72,7 @@ A failed text or voice operation is not automatically retried. Before the server
 
 Refresh and check chat history before choosing an action. If Telegram returned an exact message ID but retrieval failed, x32gram requests that exact ID and will not retry the send. Otherwise, after you check the chat, the retry button resubmits the original payload with the same Telegram random ID (not whatever is now in the composer). Telegram may still reject a retry or return an unclear result; no matching by identical text, time, or most recent message is used. Choosing discard removes the local pending content without sending anything or deleting a remote message. A changed draft or a different edit is not erased. Up to four chats may have outstanding pending attempts; resolve them before sending more. These records are not persisted across logout or page reload; the browser may warn before leaving, but it is not a durable outbox. Real account behavior remains unverified.
 
-Basic anonymous poll creation and ordinary single/multi-choice voting use native forms. See [Polls](POLLS.md) for permissions and limitations. Settings → My Account provides Telegram’s official Premium sponsored-message account toggle; free accounts cannot turn it off. The sponsored-message landmark remains accessible but is separate from message arrow navigation and does not auto-announce; x32gram has no News Feed or own advertising.
+Basic anonymous poll creation and ordinary single/multi-choice voting use native forms. See [Polls](POLLS.md) for permissions and limitations. Settings → My Account provides Telegram’s official Premium sponsored-message account toggle; free accounts cannot turn it off. Settings → Accessibility → Sponsored message display lets you choose between loading sponsored messages inside arrow-key message navigation, loading them separately from arrow-key navigation (default), or not loading them at all. When set to Do not load, no sponsored-message API requests are made for channels, bots, global search, or channel videos. x32gram has no News Feed or own advertising.
 
 ## Attachments and batch operations
 
@@ -96,7 +96,7 @@ Live exports use Telegram's [Takeout API](https://core.telegram.org/api/takeout)
 
 ## Settings and interface languages
 
-Settings centralizes Account, Notifications and Sounds, Privacy and Security, General Settings, Chat Folders, Call Settings, Language, and Data and Storage. Escape from a subsection returns to the category list; Close restores focus. Mobile settings are full-height. Logout is under Settings.
+Settings centralizes Account, Notifications and Sounds, Privacy and Security, General Settings, Accessibility, Chat Folders, Call Settings, Language, Keyboard shortcut settings, and Data and Storage. Escape from a subsection returns to the category list; Close restores focus. Mobile settings are full-height. Logout is under Settings.
 
 - First visit follows the browser language, with English fallback. Choose English, Traditional Chinese, Simplified Chinese, Spanish, Russian or Ukrainian using the language dropdown. Preferences are kept only in local browser storage; changing language does not log out or erase input. Message text, names and files are not machine-translated. x32gram's own complete fallback catalog works before login and in the offline demo.
 - When connected to Telegram, the client attempts to get a small allowlist of semantically matching terms from the official Web K/shared web language pack via [langpack.getStrings](https://core.telegram.org/method/langpack.getStrings), using the existing authorized Teleproto connection. It accepts only expected plain strings, rejects formatter/control markup, and keeps the local translation for missing or unavailable terms. The complete crowdsourced packs are not bundled. Actual server-side language retrieval still needs live account testing.
@@ -105,7 +105,7 @@ Settings centralizes Account, Notifications and Sounds, Privacy and Security, Ge
 
 ## Known limitations and release gates
 
-The client implements experimental authentication, dialog list/open, fetch/send/attach/read acknowledgements, new-message events, and sponsored-message retrieval for broadcast channels (a channel is not opened if retrieval fails). A live account has not yet been used to verify these capabilities; the project is not a secure daily driver.
+The client implements experimental authentication, dialog list/open, fetch/send/attach/read acknowledgements, new-message events, and optional sponsored-message retrieval for broadcast channels, bots, search, and channel videos (configurable under Settings → Accessibility; when loading is enabled, a channel is not opened if retrieval fails). A live account has not yet been used to verify these capabilities; the project is not a secure daily driver.
 
 Still missing or incomplete: QR login, multi-account, folder creation/editing/reordering, group calls and screen sharing, confirmed live voice and video interoperability, message reactions, advanced polls and full formatting, full topic composing/search, multiple-recipient forwarding, music playback and full channel advertising compliance review.
 

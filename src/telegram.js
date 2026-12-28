@@ -51,7 +51,7 @@ function normalize(m,dialog) {
   const text=rich?richMessageText(rich):concealed.text;
   return {forumTopic:dialog?.entity?.forum?forumTopicId(m):null,rich,poll,spoiler:rich?null:concealed.spoiler,id:m.id,groupedId:groupedAttachmentId(m.groupedId),pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
-export async function connectTelegram(credentials,ask,onAuthError) {
+export async function connectTelegram(credentials,ask,onAuthError,{shouldLoadSponsors=()=>true}={}) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;
   const client=new TelegramClient(new StringSession(session||''),apiId,apiHash,{connectionRetries:2,requestRetries:2,autoReconnect:true,baseLogger:new Logger('none'),deviceModel:'x32gram Web (experimental)',appVersion:'0.1.0',langCode,systemLangCode:langCode});
   // StringSession is stored only by the caller after explicit opt-in; no telemetry or app-side server.
@@ -59,10 +59,10 @@ export async function connectTelegram(credentials,ask,onAuthError) {
     await authorizeSession(client,!!session,{phoneNumber:()=>phone,phoneCode:(_viaApp,info)=>ask('Telegram 登入驗證碼（由 Telegram 傳送）','text'),password:()=>ask('Telegram 兩步驟驗證密碼','password'),emailAddress:()=>ask('Telegram 要求的登入電子郵件','email'),emailVerification:()=>ask('電子郵件驗證碼','text'),onError:e=>{onAuthError(e);return true}});
     const me=await client.getMe();
     if(!me?.id)throw Error('SESSION_NOT_AUTHORIZED');
-    return await connectedAdapter(client,me);
+    return await connectedAdapter(client,me,{shouldLoadSponsors});
   } catch(e) {try{await client.disconnect();}catch{throw Error('TAB_SESSION_DISCONNECT_FAILED');}throw e;}
 }
-async function connectedAdapter(client,me){
+async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
   const uploadLimit=accountUploadBytes(await client._getAppConfig(),!!me?.premium);
   const selfId=String(await client.getPeerId(me));
   const map=new Map(),folderInputPeers=new Map();
@@ -138,14 +138,14 @@ async function connectedAdapter(client,me){
    return normalize(row,map.get(id));
   }
 
-  const {clear:clearSponsors,...sponsored}=createSponsoredMessages({client,Api,peer});
+  const {clear:clearSponsors,...sponsored}=createSponsoredMessages({client,Api,peer,shouldLoad:shouldLoadSponsors});
   const videoParts=createVideoParts({client,Api,peer});
   const sponsoredAccount=createSponsoredAccountAdapter({client,Api,selfId:me.id});
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
    ...sponsored,...videoParts,...sponsoredAccount,
    setSponsoredSetting:async enabled=>{try{return await sponsoredAccount.setSponsoredSetting(enabled);}finally{clearSponsors();}},
    ...createForumAdapter({client,Api,peer,peerId:x=>utils.getPeerId(x),getDialog:id=>map.get(id),normalize,getDialogSnapshot}),
-   ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}),
+   ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId,loadSponsored:shouldLoadSponsors}),
    ...createPollAdapter({client,Api,utils,getDialog:id=>map.get(id),peer,normalize,randomId:()=>helpers.generateRandomLong(true),buffer:bytes=>Buffer.from(bytes)}),
    ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
    // Read the exact Dialog.draft field before each write. A missing peer or

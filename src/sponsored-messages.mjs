@@ -2,12 +2,13 @@ import {Buffer} from 'buffer';
 import {readPart} from './video-stream.mjs';
 // https://core.telegram.org/api/sponsored-messages
 export const SPONSOR_CACHE_MS=5*60*1000;
-export function createSponsoredMessages({client,Api,peer,now=Date.now}){
+export function createSponsoredMessages({client,Api,peer,now=Date.now,shouldLoad=()=>true}){
  // Holds the requests, so clearing also drops an answer that is still on its way.
  const cache=new Map(),viewed=new WeakSet();
  return {
   clear:()=>cache.clear(),
   sponsors:id=>{
+   if(!shouldLoad())return Promise.resolve([]);
    for(const [key,row] of cache)if(now()-row.time>=SPONSOR_CACHE_MS)cache.delete(key);
    let row=cache.get(id);
    if(!row){
@@ -19,6 +20,7 @@ export function createSponsoredMessages({client,Api,peer,now=Date.now}){
   },
   // Asked for every time a channel video is started, so never cached.
   videoSponsors:async(id,msgId)=>{
+   if(!shouldLoad())return {messages:[],startDelay:0,betweenDelay:0};
    const {messages,startDelay,betweenDelay}=await client.invoke(new Api.messages.GetSponsoredMessages({peer:peer(id),msgId}));
    return {messages,startDelay,betweenDelay};
   },

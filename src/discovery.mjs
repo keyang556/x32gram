@@ -43,7 +43,7 @@ export function globalPage(response,{cursor=null,getPeerId,dialogOf,normalize}){
  const next=(raw.length===DISCOVERY_LIMIT&&last&&last.id===tail?.id&&last.peer===tailPeer&&validGlobalCursor(last)&&!sameCursor(last,cursor)&&matches.length)?last:null;
  return {matches,next};
 }
-export function createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId}){
+export function createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId,loadSponsored=()=>true}){
  const getPeerId=e=>utils.getPeerId(e);
  let contactsCache=null;
  function fromEntity(e){
@@ -81,7 +81,10 @@ export function createDiscoveryAdapter({client,Api,utils,map,formatDialog,normal
    const value=discoveryQuery(query),q=value.replace(/^@/,'');if(!q)throw Error('DISCOVERY_QUERY_INVALID');
    const exact=value.startsWith('@')&&/^[A-Za-z0-9_]{3,32}$/.test(q);
    // The search still works when the sponsored results cannot be loaded.
-   const [response,sponsored]=await Promise.all([client.invoke(exact?new Api.contacts.ResolveUsername({username:q}):new Api.contacts.Search({q,limit:DISCOVERY_LIMIT})),client.invoke(new Api.contacts.GetSponsoredPeers({q})).catch(()=>null)]);
+   const [response,sponsored]=await Promise.all([
+    client.invoke(exact?new Api.contacts.ResolveUsername({username:q}):new Api.contacts.Search({q,limit:DISCOVERY_LIMIT})),
+    loadSponsored()?client.invoke(new Api.contacts.GetSponsoredPeers({q})).catch(()=>null):Promise.resolve(null)
+   ]);
    const entities=new Map([...entitiesOf(sponsored),...entitiesOf(response)]),rows=[],seen=new Set();
    // Telegram's order: own results, sponsored results, other results. A full page
    // of own results still leaves room for the sponsored ones.

@@ -63,3 +63,10 @@ test('sponsored videos: size, sound and click flags',async()=>{
 test('sponsored message texts have all six languages',()=>{
  for(const row of [...sponsorRows.split('\n'),...videoRows.split('\n')])assert.equal(row.split('|').filter(Boolean).length,6,row);
 });
+test('disabling sponsored loading skips channel and video API requests',async()=>{
+ const sent=[],client={invoke:async r=>{sent.push(r);throw Error('should not be called');}};
+ const api=createSponsoredMessages({client,Api,peer:()=>null,shouldLoad:()=>false});
+ assert.deepEqual(await api.sponsors('5'),[]);
+ assert.deepEqual(await api.videoSponsors('5',10),{messages:[],startDelay:0,betweenDelay:0});
+ assert.equal(sent.length,0);
+});

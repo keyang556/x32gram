@@ -85,3 +85,14 @@ test('a full page of own results leaves room for sponsored ones',async()=>{
  const f=fixture(req=>req.className==='contacts.GetSponsoredPeers'?{peers:[ad],users:[user(40)],chats:[]}:{myResults:own.map(peer),results:[],users:own.map(user),chats:[]});
  const {rows}=await f.adapter.findPeers('user');assert.equal(rows.length,30);assert.equal(rows.at(-1).sponsored,ad);
 });
+test('disabling sponsored loading skips GetSponsoredPeers requests',async()=>{
+ const requests=[],map=new Map();
+ const formatDialog=d=>{map.set(String(d.id),d);return {id:String(d.id),name:d.name,isContact:!!d.entity?.contact,type:'user'}};
+ const adapter=createDiscoveryAdapter({
+  client:{invoke:async req=>{requests.push(req);return req.className==='contacts.ResolveUsername'?{peer:peer(1),users:[user(1)],chats:[]}:{myResults:[peer(1)],results:[peer(2)],users:[user(1),user(2)],chats:[]};}},
+  Api,utils,map,formatDialog,normalize:m=>({id:m.id,text:m.message}),name:e=>e.firstName,selfId:'999',loadSponsored:()=>false
+ });
+ assert.deepEqual((await adapter.findPeers('@example')).rows.map(d=>d.id),['1']);
+ assert.deepEqual((await adapter.findPeers('user')).rows.map(d=>d.id),['1','2']);
+ assert.deepEqual(requests.map(r=>r.className),['contacts.ResolveUsername','contacts.Search']);
+});
