@@ -35,3 +35,45 @@ export function installSelectNavigation({input,select,enabled=()=>true}){
   e.preventDefault();select.value=options[next].value;select.dispatchEvent(new Event('change',{bubbles:true}));select.focus();
  });
 }
+
+// First-letter navigation only when the actual chat row owns focus.
+// Ignore modifiers, IME/dead keys and nonletters; Shift permits uppercase.
+export function chatLetterKey(e){
+ if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.ctrlKey||e.metaKey||e.altKey||e.getModifierState?.('AltGraph'))return null;
+ return /^\p{L}$/u.test(e.key||'')?e.key:null;
+}
+const firstLetter=name=>{
+ const letter=String(name??'').normalize('NFC').match(/\p{L}/u)?.[0];
+ if(!letter)return undefined;
+ // Fold Latin diacritics for common name matching without collapsing
+ // distinct letters in Cyrillic or other scripts.
+ return (/\p{Script=Latin}/u.test(letter)?letter.normalize('NFD').replace(/\p{M}/gu,''):letter).toLowerCase();
+};
+export function nextChatByLetter(key,index,names){
+ const letter=firstLetter(key);if(!letter||!names.length)return -1;
+ // Start after the focused row; wrap to cycle through matches. Only names
+ // in the currently rendered folder/filter participate, not badges.
+ for(let step=1;step<=names.length;step++){
+  const next=(index+step)%names.length;
+  if(firstLetter(names[next])===letter)return next;
+ }
+ return -1;
+}
+// Keep the native modal, buttons, Tab order, Enter/Space activation and
+// Escape behavior. Arrow keys additionally move focus, never activate.
+export function actionNavigationTarget(key,index,length){
+ if(index<0||index>=length)return -1;
+ if(key==='ArrowDown')return (index+1)%length;
+ if(key==='ArrowUp')return (index+length-1)%length;
+ return listTarget(key,index,length);
+}
+export function installActionNavigation(dialog){
+ dialog.addEventListener('keydown',e=>{
+  if(!dialog.open)return;
+  const key=listNavigationKey(e);if(!key)return;
+  const buttons=[...dialog.querySelectorAll('button')].filter(b=>!b.matches(':disabled')&&b.getAttribute('aria-disabled')!=='true'&&b.tabIndex>=0&&!b.closest('[hidden],[inert]')&&b.getClientRects().length);
+  const next=actionNavigationTarget(key,buttons.indexOf(e.target),buttons.length);
+  if(next<0)return;
+  e.preventDefault();buttons[next].focus();
+ });
+}
