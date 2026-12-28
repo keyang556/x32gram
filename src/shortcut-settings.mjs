@@ -58,5 +58,5 @@ export function createShortcutSettings({$,t,read,write}){
  }
  search.addEventListener('input',render);
  $('shortcutReset').addEventListener('click',()=>{bindings=defaultShortcuts();write('shortcuts',JSON.stringify(bindings));render();$('shortcutStatus').textContent=t('設定已儲存')});
- render();return {render,command:(e,opts)=>shortcutFromEvent(e,bindings,opts)};
+ render();return {render,getBindings:()=>({...bindings}),setBindings:value=>{bindings=normalizeShortcuts(value);write('shortcuts',JSON.stringify(bindings));render()},command:(e,opts)=>shortcutFromEvent(e,bindings,opts)};
 }

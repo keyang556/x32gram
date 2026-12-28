@@ -86,7 +86,7 @@ async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
    upload:(bytes,caption)=>client.sendFile(new Api.InputPeerSelf(),{
     file:new File([bytes],SETTINGS_FILENAME,{type:'application/json'}),caption,forceDocument:true,mimeType:'application/json',
     formattingEntities:[],attributes:[new Api.DocumentAttributeFilename({fileName:SETTINGS_FILENAME})]}),
-   search:({marker,limit})=>client.getMessages(new Api.InputPeerSelf(),{search:marker,filter:new Api.InputMessagesFilterDocument(),limit}),
+   search:({marker,limit,offsetId})=>client.getMessages(new Api.InputPeerSelf(),{search:marker,filter:new Api.InputMessagesFilterDocument(),limit,offsetId}),
    download:message=>client.downloadMedia(message)
   });
   // For browser Files above 10 MiB, feed Teleproto its native bounded sliced

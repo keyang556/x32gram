@@ -9,3 +9,7 @@ For changes run npm test and npm run build; exercise the offline demo, input err
 ## Product design gates
 
 Preserve usability, accessibility, cross-browser compatibility, static deployment, and performance. Keep security patches current. Prefer native controls and explicit capability detection; don't introduce a hosted backend or unbounded history/media processing. Test baseline keyboard and screen-reader-oriented workflows after optional features change, including narrow layouts and at least two engines when available; say which environments were not tested.
+
+## Settings portability
+
+Register every new user preference in `src/portable-settings.mjs` and bind it in the shared portable settings controller. Both local and Saved Messages backups must use the same versioned format; new harmless settings and nested additions must be optional on import and never reset missing values. Keep explicit security/permission/account/session opt-ins out of backups and document exclusions. Add round-trip and older-file compatibility tests for every new preference; do not dump localStorage or Telegram account data.

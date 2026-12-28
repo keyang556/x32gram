@@ -20,7 +20,7 @@ New messages respect Telegram mute/silent metadata, and alerts are throttled. Se
 
 ## Settings compatibility
 
-Keep source IDs, per-event deduplication aliases and migration in the central sound modules ([sounds.mjs](../src/sounds.mjs), [client-sound-packs.mjs](../src/client-sound-packs.mjs)). The legacy preset ID `minimal` maps to `x32`; older open clients can still load former URLs via a build-only compatibility copy. Prior duplicate Telegram X selections map to the same iOS assets. Unknown/unavailable choices fall back for that event only. Explicit Off and volume preferences remain. Portable settings migrate prior v1/v2/v3 backups as described in [Privacy](PRIVACY.md).
+Keep source IDs, per-event deduplication aliases and migration in the central sound modules ([sounds.mjs](../src/sounds.mjs), [client-sound-packs.mjs](../src/client-sound-packs.mjs)). The legacy preset ID `minimal` maps to `x32`; older open clients can still load former URLs via a build-only compatibility copy. Prior duplicate Telegram X selections map to the same iOS assets. Unknown/unavailable choices fall back for that event only. Explicit Off and volume preferences remain. Portable settings migrate prior v1/v2/v3 backups into the shared v4 format as described in [Privacy](PRIVACY.md).
 
 To regenerate the initially generated author cues, the existing script `python scripts/generate-cues.py` requires music21 and numpy (10.5.3 and 2.5.5 were used); pass a separate output directory to avoid overwriting the author's updated files.
 

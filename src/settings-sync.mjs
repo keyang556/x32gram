@@ -1,38 +1,22 @@
-import {CHAT_ENTRY_CHOICES} from './chat-entry.mjs';
-import {SOUND_EVENTS,SOUND_ID_PATTERN,normalizeSoundSettings,canonicalSoundId} from './sounds.mjs';
-// A portable settings backup deliberately excludes account/session material,
-// notification permissions, microphone/call opt-ins, messages and device data.
+import {validatePortableSettings,invalidSettings as invalid,exactKeys} from './portable-settings.mjs';
+// Both destinations use the same bounded, versioned JSON document. The
+// stable caption marker is independent of the schema version.
 export const SETTINGS_FILENAME='x32gram-settings.json';
 export const SETTINGS_MARKER='X32GRAM_SETTINGS_V1';
-export const SETTINGS_MAX_BYTES=4096;
+export const SETTINGS_MAX_BYTES=16384;
 export const SETTINGS_SEARCH_LIMIT=20;
+export const SETTINGS_VERSION=4;
 const FORMAT='x32gram-settings';
-const languages=new Set(['auto','en','zh-Hant','zh-Hans','es','ru','uk']);
-const layouts=new Set(['auto','desktop','mobile']);
-const schemes=new Set(['telegram','x32','teepee','signal','element','off']);
-const invalid=()=>Error('SETTINGS_BACKUP_INVALID');
-function exactKeys(value,keys){
- if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const actual=Object.keys(value);
- return actual.length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
-}
-export function validateSettings(value,version){
- const hasEntry=!!value&&Object.hasOwn(value,'entryFocus');
- if(!exactKeys(value,hasEntry?['language','layout','entryFocus','sounds']:['language','layout','sounds'])||(hasEntry?![undefined,3].includes(version)||!CHAT_ENTRY_CHOICES.includes(value.entryFocus):version===3)||
-    !languages.has(value.language)||!layouts.has(value.layout)||
-    !Number.isFinite(value.sounds?.volume)||value.sounds.volume<0||value.sounds.volume>1)throw invalid();
- const root={language:value.language,layout:value.layout,...(hasEntry?{entryFocus:value.entryFocus}:{})};
- if(!hasEntry&&(version===undefined||version===1)&&exactKeys(value.sounds,['scheme','volume'])&&typeof value.sounds.scheme==='string'&&SOUND_ID_PATTERN.test(value.sounds.scheme)){
-  return {...root,sounds:{scheme:schemes.has(canonicalSoundId(value.sounds.scheme))?canonicalSoundId(value.sounds.scheme):'telegram',volume:value.sounds.volume}};
+export function validateSettings(value,version=SETTINGS_VERSION){
+ if(version!==SETTINGS_VERSION){
+  const keys=version===3?['language','layout','entryFocus','sounds']:['language','layout','sounds'];
+  if(![1,2,3].includes(version)||!exactKeys(value,keys)||!exactKeys(value.sounds,version===1?['scheme','volume']:['choices','volume']))throw invalid();
  }
- if((version===undefined||version===2||version===3)&&exactKeys(value.sounds,['choices','volume'])&&value.sounds.choices&&typeof value.sounds.choices==='object'&&!Array.isArray(value.sounds.choices)&&Object.keys(value.sounds.choices).every(e=>SOUND_EVENTS.includes(e)&&typeof value.sounds.choices[e]==='string'&&SOUND_ID_PATTERN.test(value.sounds.choices[e]))){
-  return {...root,sounds:{volume:value.sounds.volume,choices:normalizeSoundSettings(value.sounds).choices}};
- }
- throw invalid();
+ return validatePortableSettings(value);
 }
 export function encodeSettings(value){
- const settings=validateSettings(value),version=settings.entryFocus?3:settings.sounds.choices?2:1;
- return new TextEncoder().encode(JSON.stringify({format:FORMAT,version,settings},null,2)+'\n');
+ const settings=validateSettings(value);
+ return checkedBytes(new TextEncoder().encode(JSON.stringify({format:FORMAT,version:SETTINGS_VERSION,settings},null,2)+'\n'));
 }
 function checkedBytes(value){
  const bytes=value instanceof ArrayBuffer?new Uint8Array(value):value instanceof Uint8Array?value:null;
@@ -42,7 +26,7 @@ function checkedBytes(value){
 export function decodeSettings(value){
  try{
   const bytes=checkedBytes(value),doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-  if(!exactKeys(doc,['format','version','settings'])||doc.format!==FORMAT||![1,2,3].includes(doc.version))throw invalid();
+  if(!exactKeys(doc,['format','version','settings'])||doc.format!==FORMAT||![1,2,3,SETTINGS_VERSION].includes(doc.version))throw invalid();
   return validateSettings(doc.settings,doc.version);
  }catch{throw invalid()}
 }
@@ -78,7 +62,7 @@ export function isSettingsBackupMessage(m,selfId){
 }
 function newestDate(m){
  const date=m?.date instanceof Date?Math.floor(m.date.getTime()/1000):Number(m?.date);
- return Number.isSafeInteger(date)&&date>0?date:null;
+ return Number.isSafeInteger(date)&&date>0&&date<=8640000000000?date:null;
 }
 function documentSize(m){
  const doc=documentOf(m);
@@ -100,17 +84,26 @@ export function createSettingsSync({selfId,upload,search,download}){
    if(!Number.isSafeInteger(sent?.id)||sent.id<=0)throw Error('SETTINGS_BACKUP_UNCONFIRMED');
    return {id:sent.id,date:newestDate(sent)};
   },
-  async restoreSettingsBackup(){
-   const found=await search({marker:SETTINGS_MARKER,limit:SETTINGS_SEARCH_LIMIT});
+  async listSettingsBackups({offsetId=0}={}){
+   if(!Number.isSafeInteger(offsetId)||offsetId<0)throw invalid();
+   const found=await search({marker:SETTINGS_MARKER,limit:SETTINGS_SEARCH_LIMIT,offsetId});
    const list=[];for(const message of found||[]){list.push(message);if(list.length===SETTINGS_SEARCH_LIMIT)break;}
-   const latest=list.filter(m=>isSettingsBackupMessage(m,selfId)).sort((a,b)=>b.id-a.id)[0];
-   if(!latest)return null;
-   // Never silently roll back to an older backup if the newest exact match
-   // is corrupt, oversized or unsupported.
-   const expected=documentSize(latest);
-   const data=checkedBytes(await download(latest));
-   if(data.byteLength!==expected)throw invalid();
-   return {settings:decodeSettings(data),date:newestDate(latest),id:latest.id};
+   const ids=list.map(m=>m?.id).filter(id=>Number.isSafeInteger(id)&&id>0&&(!offsetId||id<offsetId));
+   const nextOffset=list.length===SETTINGS_SEARCH_LIMIT&&ids.length?Math.min(...ids):null;
+   const entries=[],seen=new Set();let skipped=0;
+   for(const message of list.sort((a,b)=>(b?.id||0)-(a?.id||0))){
+    if(!isSettingsBackupMessage(message,selfId)||offsetId&&message.id>=offsetId||seen.has(message.id))continue;
+    seen.add(message.id);
+    let expected;try{expected=documentSize(message)}catch{skipped++;continue}
+    // A network failure is not evidence that the backup is invalid.
+    const raw=await download(message);
+    try{
+     const data=checkedBytes(raw);
+     if(data.byteLength!==expected)throw invalid();
+     entries.push({settings:decodeSettings(data),date:newestDate(message),id:message.id});
+    }catch{skipped++}
+   }
+   return {entries,nextOffset,skipped};
   }
  };
 }

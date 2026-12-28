@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SETTINGS_FILENAME,SETTINGS_MARKER,SETTINGS_MAX_BYTES,SETTINGS_SEARCH_LIMIT,encodeSettings,decodeSettings,settingsCaption,isSettingsBackupMessage,createSettingsSync} from '../src/settings-sync.mjs';
+import {SETTINGS_FILENAME,SETTINGS_MARKER,SETTINGS_MAX_BYTES,SETTINGS_SEARCH_LIMIT,SETTINGS_VERSION,encodeSettings,decodeSettings,settingsCaption,isSettingsBackupMessage,createSettingsSync} from '../src/settings-sync.mjs';
 import {demoAdapter} from '../src/demo.js';
 const settings={language:'zh-Hant',layout:'auto',sounds:{scheme:'x32',volume:.45}};
 const description='x32gram settings backup. No account login data.';
@@ -65,21 +65,26 @@ test('Only own unforwarded exact Saved Messages documents are eligible',()=>{
   {media:{className:'MessageMediaDocument',document:{...doc,attributes:[{className:'DocumentAttributeFilename',fileName:'different.json'}]}}},
  ])assert.equal(isSettingsBackupMessage(item(13,patch),42),false,JSON.stringify(patch));
 });
-test('Targeted restore selects newest exact own document, validates size before downloading; no older fallback',async()=>{
+test('List validates own documents, newest first, skips malformed files and pages by message ID',async()=>{
  let searchArgs,downloads=[];
  const create=results=>createSettingsSync({selfId:'42',upload:async()=>{},search:async args=>{searchArgs=args;return results},download:async m=>{downloads.push(m.id);return encoded}});
  let sync=create([item(9),item(11,{fwdFrom:{}}),item(10)]);
- assert.deepEqual(await sync.restoreSettingsBackup(),{settings,date:1760000000,id:10});
- assert.deepEqual(searchArgs,{marker:SETTINGS_MARKER,limit:SETTINGS_SEARCH_LIMIT});
- assert.deepEqual(downloads,[10]);
+ assert.deepEqual(await sync.listSettingsBackups(),{entries:[{settings,date:1760000000,id:10},{settings,date:1760000000,id:9}],nextOffset:null,skipped:0});
+ assert.deepEqual(searchArgs,{marker:SETTINGS_MARKER,limit:SETTINGS_SEARCH_LIMIT,offsetId:0});
+ assert.deepEqual(downloads,[10,9]);
  downloads=[];
  const invalid=item(11,{media:{className:'MessageMediaDocument',document:{...doc,size:SETTINGS_MAX_BYTES+1}}});
  sync=create([item(9),invalid]);
- await assert.rejects(sync.restoreSettingsBackup(),/SETTINGS_BACKUP_INVALID/);
- assert.deepEqual(downloads,[]);
- assert.equal(await create([item(4,{fwdFrom:{}})]).restoreSettingsBackup(),null);
+ assert.deepEqual(await sync.listSettingsBackups(),{entries:[{settings,date:1760000000,id:9}],nextOffset:null,skipped:1});
+ assert.deepEqual(downloads,[9]);
+ assert.deepEqual((await create([item(4,{fwdFrom:{}})]).listSettingsBackups()).entries,[]);
  sync=createSettingsSync({selfId:42,search:async()=>[item()],download:async()=>new Uint8Array(encoded.byteLength-1)});
- await assert.rejects(sync.restoreSettingsBackup(),/SETTINGS_BACKUP_INVALID/);
+ assert.equal((await sync.listSettingsBackups()).skipped,1);
+ sync=createSettingsSync({selfId:42,search:async()=>[item()],download:async()=>{throw Error('NETWORK')}});
+ await assert.rejects(sync.listSettingsBackups(),/NETWORK/);
+ const many=Array.from({length:20},(_,i)=>item(30-i));
+ assert.equal((await create(many).listSettingsBackups()).nextOffset,11);
+ assert.deepEqual((await create([item(11),item(10)]).listSettingsBackups({offsetId:11})).entries.map(e=>e.id),[10]);
 });
 test('Backup upload only receives re-encoded data and marker caption; invalid imports do not upload',async()=>{
  let uploaded=[];
@@ -92,9 +97,9 @@ test('Backup upload only receives re-encoded data and marker caption; invalid im
 });
 test('Demo writes and restores synthetic Saved Messages only',async()=>{
  const demo=demoAdapter();
- assert.equal(await demo.restoreSettingsBackup(),null);
+ assert.deepEqual((await demo.listSettingsBackups()).entries,[]);
  await demo.backupSettings(encoded,description);
- const found=await demo.restoreSettingsBackup();
+ const found=(await demo.listSettingsBackups()).entries[0];
  assert.deepEqual(found.settings,settings);
  const saved=(await demo.messages('2')).find(m=>m.id===found.id);
  assert.equal(saved.file.name,SETTINGS_FILENAME);
@@ -102,25 +107,26 @@ test('Demo writes and restores synthetic Saved Messages only',async()=>{
  assert.equal((await demo.messages('1')).some(m=>m.file?.name===SETTINGS_FILENAME),false);
  const other={...settings,layout:'mobile'};
  await demo.backupSettings(encodeSettings(other),description);
- assert.deepEqual((await demo.restoreSettingsBackup()).settings,other);
+ assert.deepEqual((await demo.listSettingsBackups()).entries.map(e=>e.settings),[other,settings]);
 });
 test('V2 preserves event-specific x32, Android, Desktop and Off; v1 still readable',async()=>{
  const {soundPreset}=await import('../src/sounds.mjs');
  const v2={...settings,sounds:{volume:.5,choices:{...soundPreset('telegram'),sent:'off',received:'x32',call_connecting:'android'}}};
  const future={...v2,sounds:{volume:.5,choices:{...v2.sounds.choices,sent:'desktop',call_incoming:'unknown',received:'minimal'}}};
  const sanitized=decodeSettings(encodeSettings(future));assert.equal(sanitized.sounds.choices.sent,'android');assert.equal(sanitized.sounds.choices.call_incoming,'desktop');assert.equal(sanitized.sounds.choices.received,'x32');assert.equal(sanitized.sounds.choices.call_connecting,'android');
- const data=encodeSettings(v2);assert.equal(JSON.parse(new TextDecoder().decode(data)).version,2);
+ const data=encodeSettings(v2);assert.equal(JSON.parse(new TextDecoder().decode(data)).version,SETTINGS_VERSION);
  assert.deepEqual(decodeSettings(data),v2);assert.deepEqual(decodeSettings(encoded),settings);
  for(const invalid of [{...v2.sounds.choices,foreign:'x32'},{...v2.sounds.choices,call_busy:['android']}])assert.throws(()=>encodeSettings({...v2,sounds:{volume:1,choices:invalid}}));
 });
 
 test('v3 preserves entry-focus preference while v1/v2 remain accepted',()=>{
  const v3={language:'en',layout:'desktop',entryFocus:'composer',sounds:{choices:{},volume:.45}};
- const doc=JSON.parse(new TextDecoder().decode(encodeSettings(v3)));assert.equal(doc.version,3);
+ const doc=JSON.parse(new TextDecoder().decode(encodeSettings(v3)));assert.equal(doc.version,SETTINGS_VERSION);
  assert.equal(decodeSettings(encodeSettings(v3)).entryFocus,'composer');
  assert.throws(()=>encodeSettings({...v3,entryFocus:'invalid'}));
  assert.throws(()=>decodeSettings(new TextEncoder().encode(JSON.stringify({...doc,version:2}))));
- assert.throws(()=>encodeSettings({...settings,entryFocus:'unread'}));
+ assert.deepEqual(decodeSettings(encodeSettings({...settings,entryFocus:'unread'})),{...settings,entryFocus:'unread'});
+ assert.deepEqual(decodeSettings(new TextEncoder().encode(JSON.stringify({...doc,version:3}))),v3);
  assert.equal(decodeSettings(encoded).entryFocus,undefined);
 });
 
@@ -129,4 +135,15 @@ test('Legacy V1 minimal and newly encoded x32 backup both restore canonical x32'
  const bytes=new TextEncoder().encode(JSON.stringify(legacy));
  assert.deepEqual(decodeSettings(bytes),settings);
  assert.equal(JSON.parse(new TextDecoder().decode(encodeSettings(legacy.settings))).settings.sounds.scheme,'x32');
+});
+
+test('Demo pages through more than one page of backups without overlap',async()=>{
+ const demo=demoAdapter();
+ for(let i=0;i<SETTINGS_SEARCH_LIMIT+1;i++)await demo.backupSettings(encoded,description);
+ const first=await demo.listSettingsBackups();
+ assert.equal(first.entries.length,SETTINGS_SEARCH_LIMIT);
+ assert.equal(first.nextOffset,first.entries.at(-1).id);
+ const second=await demo.listSettingsBackups({offsetId:first.nextOffset});
+ assert.equal(second.entries.length,1);assert.equal(second.nextOffset,null);
+ assert.ok(second.entries[0].id<first.entries.at(-1).id);
 });
