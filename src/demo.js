@@ -84,7 +84,7 @@ export function demoAdapter() {
    const message={id:nextId('2'),sender:'我',text:caption,date:Math.floor(Date.now()/1000),out:true,file:{name:SETTINGS_FILENAME,size:blob.size,kind:'文件',blob}};
    target.push(message);dialogs.find(d=>d.isSelf).latest={id:message.id,out:true};return message;
   },
-  search:async({marker,limit})=>list('2').filter(m=>m.text?.includes(marker)&&m.file).slice(-limit).map(m=>({
+  search:async({marker,limit,offsetId})=>list('2').filter(m=>m.text?.includes(marker)&&m.file&&(!offsetId||m.id<offsetId)).sort((a,b)=>b.id-a.id).slice(0,limit).map(m=>({
    id:m.id,date:m.date,out:m.out,peerId:{className:'PeerUser',userId:'2'},fwdFrom:m.forwardedFrom,message:m.text,noforwards:m.restricted,
    media:{className:'MessageMediaDocument',document:{className:'Document',size:m.file.size,mimeType:m.file.blob?.type||'application/octet-stream',attributes:[{className:'DocumentAttributeFilename',fileName:m.file.name}]}}
   })),

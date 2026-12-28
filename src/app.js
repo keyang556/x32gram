@@ -34,6 +34,7 @@ import {hasUnread,boundedReplyContext,mergeMessageWindow} from './chat-actions.m
 import {eligibleTypingSound} from './typing-sound.mjs';
 import {reviewMessageLink} from './message-links.mjs';
 import {encodeSettings,decodeSettings,SETTINGS_FILENAME,SETTINGS_MAX_BYTES} from './settings-sync.mjs';
+import {createPortableSettingsController} from './portable-settings.mjs';
 import {startupUpdateURL} from './startup-update.mjs';
 import {createSettingsUI} from './settings.mjs';
 import {normalizeBufferExportMiB,normalizeStreamExportMiB,supportsExportStream} from './export-limits.mjs';
@@ -367,53 +368,86 @@ async function refreshSponsors(a=adapter){
 }
 const sponsoredSettings=createSponsoredSettingsUI({$,t,onChanged:refreshSponsors});
 const sponsorReport=createSponsorReportUI({$,t,getAdapter:()=>adapter,onHidden:()=>{videoPlayer.stopAds();discoveryUI.removeSponsored();void refreshSponsors()},focusFallback:()=>{if($('videoDialog').open)$('videoTitle').focus();else if($('discoveryDialog').open)$('discoveryResultsTitle').focus();else if(current)focusHistory()}});
-const settingsUi=createSettingsUI({$,onNavigate:page=>{renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
+const settingsUi=createSettingsUI({$,onNavigate:page=>{clearBackupList();backupStatus('');renderSettingsAccount();renderSettingsFolders();updateUploadLimit();if(page==='account')sponsoredSettings.refresh();}});
 for(const id of ['privacyLogin','privacyFooter'])$(id).addEventListener('click',()=>settingsUi.open('privacy'));
-let settingsTransferBusy=false;
+let settingsTransferBusy=false,backupPage=null,backupOwner=null,backupOffsets=[],backupEpoch=0;
+function clearBackupList(){
+ backupEpoch++;backupPage=null;backupOwner=null;backupOffsets=[];
+ $('settingsBackupList').hidden=true;$('settingsBackupItems').replaceChildren();
+}
+$('settingsDialog').addEventListener('close',clearBackupList);
 function renderBackupButtons(){
+ if(backupOwner&&backupOwner!==adapter)clearBackupList();
  for(const id of ['exportSettings','importSettings'])$(id).disabled=settingsTransferBusy;
- for(const id of ['backupSettings','restoreSettings'])$(id).disabled=settingsTransferBusy||!adapter?.backupSettings;
+ $('backupSettings').disabled=settingsTransferBusy||!adapter?.backupSettings;
+ $('restoreSettings').disabled=settingsTransferBusy||!adapter?.listSettingsBackups;
+ $('backupPrevious').disabled=settingsTransferBusy||backupOffsets.length<2;
+ $('backupNext').disabled=settingsTransferBusy||!backupPage?.nextOffset;
+ for(const b of $('settingsBackupItems').querySelectorAll('button'))b.disabled=settingsTransferBusy;
 }
 const backupStatus=(key,vars)=>{$('settingsBackupStatus').textContent=t(key,vars)};
-function portableSettings(){return {language:languagePreference,layout:layoutPreference,entryFocus:entryFocusPreference,sounds:{volume:soundSettings.volume,choices:{...soundSettings.choices}}}}
-function applyPortable(settings){
- // Change actual controls, preserving the session and permission selections.
- language.value=settings.language;language.dispatchEvent(new Event('change'));
- layoutControl.value=settings.layout;layoutControl.dispatchEvent(new Event('change'));
- if(settings.entryFocus){entryFocusControl.value=settings.entryFocus;entryFocusControl.dispatchEvent(new Event('change'))}
- soundSettings=normalizeSoundSettings(settings.sounds);updateSounds();writePreference('sounds',JSON.stringify(soundSettings));
-}
-async function confirmRestore(settings){
- if(!await confirmAction('還原設定？','將取代此瀏覽器的語言、版面、進入聊天室焦點與音效設定，不會影響登入或裝置權限。','還原設定'))return false;
- applyPortable(settings);return true;
+const changeSelect=(control,value)=>{control.value=String(value);control.dispatchEvent(new Event('change'))};
+const portableSettings=createPortableSettingsController({
+ language:{read:()=>languagePreference,write:value=>changeSelect(language,value)},
+ layout:{read:()=>layoutPreference,write:value=>changeSelect(layoutControl,value)},
+ entryFocus:{read:()=>entryFocusPreference,write:value=>changeSelect(entryFocusControl,value)},
+ sounds:{read:()=>({volume:soundSettings.volume,choices:{...soundSettings.choices}}),write:value=>{soundSettings=normalizeSoundSettings(value);saveSoundSettings()}},
+ shortcuts:{read:keyboardSettings.getBindings,write:keyboardSettings.setBindings},
+ sponsorDisplayMode:{read:()=>sponsorDisplayPreference,write:value=>changeSelect(sponsorDisplayControl,value)},
+ bufferExportLimit:{read:()=>exportPrefs.buffer,write:value=>changeSelect($('bufferExportLimit'),value)},
+ streamExportLimit:{read:()=>exportPrefs.stream,write:value=>changeSelect($('streamExportLimit'),value)}
+});
+async function confirmRestore(settings,stillCurrent=()=>$('settingsDialog').open){
+ if(!await confirmAction('還原設定？','只覆寫備份中包含的設定，保留其他設定、登入資料及裝置權限。','還原設定')||!stillCurrent())return false;
+ portableSettings.apply(settings);return true;
 }
 async function settingsTransfer(action){
  if(settingsTransferBusy)return;
- const opener=document.activeElement;settingsTransferBusy=true;renderBackupButtons();
- try{await action()}catch{backupStatus('設定備份操作失敗。請確認檔案格式或連線後再試。')}
- finally{settingsTransferBusy=false;renderBackupButtons();if($('settingsDialog').open&&opener?.isConnected&&opener.getClientRects().length)opener.focus()}
+ const opener=document.activeElement;let focusTarget;settingsTransferBusy=true;renderBackupButtons();backupStatus('');
+ try{focusTarget=await action()}catch{backupStatus('設定備份操作失敗。請確認檔案格式或連線後再試。')}
+ finally{settingsTransferBusy=false;renderBackupButtons();const target=focusTarget||opener;if($('settingsDialog').open&&settingsUi.getPage()==='data'&&target?.isConnected&&target.getClientRects().length)target.focus()}
 }
 $('exportSettings').addEventListener('click',()=>settingsTransfer(async()=>{
- const blob=new Blob([encodeSettings(portableSettings())],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ const blob=new Blob([encodeSettings(portableSettings.snapshot())],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=SETTINGS_FILENAME;a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);backupStatus('已匯出設定檔。');
 }));
 $('importSettings').addEventListener('click',()=>$('importSettingsFile').click());
 $('importSettingsFile').addEventListener('change',()=>{const field=$('importSettingsFile'),file=field.files?.[0];field.value='';if(!file)return;
- settingsTransfer(async()=>{if(file.size>SETTINGS_MAX_BYTES)throw Error('SETTINGS_BACKUP_INVALID');const settings=decodeSettings(await file.arrayBuffer());if(await confirmRestore(settings))backupStatus('已還原設定。')});
+ settingsTransfer(async()=>{const epoch=backupEpoch;if(file.size>SETTINGS_MAX_BYTES)throw Error('SETTINGS_BACKUP_INVALID');const settings=decodeSettings(await file.arrayBuffer());const valid=()=>$('settingsDialog').open&&settingsUi.getPage()==='data'&&epoch===backupEpoch;if(valid()&&await confirmRestore(settings,valid))backupStatus('已還原設定。')});
 });
 $('backupSettings').addEventListener('click',()=>settingsTransfer(async()=>{
- const a=adapter;if(!a?.backupSettings)return;
+ const a=adapter,epoch=backupEpoch;if(!a?.backupSettings)return;
  if(!await confirmAction('備份設定？','會將一般設定檔傳送到您自己的我的收藏，不包含登入資料。','備份設定'))return;
- if(a!==adapter)return;
- await a.backupSettings(encodeSettings(portableSettings()),t('這是 x32gram 的設定備份，只包含一般設定，不包含登入資料。'));
- backupStatus(a.demo?'已建立示範備份（僅本頁）。':'已備份設定到我的收藏。');
+ if(a!==adapter||epoch!==backupEpoch||!$('settingsDialog').open||settingsUi.getPage()!=='data')return;
+ await a.backupSettings(encodeSettings(portableSettings.snapshot()),t('這是 x32gram 的設定備份，只包含一般設定，不包含登入資料。'));
+ if(a===adapter&&epoch===backupEpoch)backupStatus(a.demo?'已建立示範備份（僅本頁）。':'已備份設定到我的收藏。');
 }));
-$('restoreSettings').addEventListener('click',()=>settingsTransfer(async()=>{
- const a=adapter;if(!a?.restoreSettingsBackup)return;backupStatus('正在尋找設定備份…');
- const result=await a.restoreSettingsBackup();if(a!==adapter)return;
- if(!result){backupStatus('找不到 x32gram 設定備份。');return}
- if(await confirmRestore(result.settings)&&a===adapter)backupStatus('已還原設定。');
-}));
+async function showBackupPage(offset,offsets){
+ const a=adapter,epoch=backupEpoch;if(!a?.listSettingsBackups)return;
+ const valid=()=>a===adapter&&epoch===backupEpoch&&$('settingsDialog').open&&settingsUi.getPage()==='data';
+ backupStatus('正在尋找設定備份…');
+ const result=await a.listSettingsBackups({offsetId:offset});if(!valid())return;
+ backupOwner=a;backupPage=result;backupOffsets=offsets;
+ const list=$('settingsBackupItems');list.replaceChildren();$('settingsBackupList').hidden=false;
+ for(const result of backupPage.entries){
+  const row=document.createElement('li');
+  const date=result.date?new Intl.DateTimeFormat(getLocale(),{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'}).format(new Date(result.date*1000)):t('日期不明');
+  const item=button('還原設定',()=>settingsTransfer(async()=>{
+   if(!valid()||backupPage!==page)return;
+   if(await confirmRestore(result.settings,()=>valid()&&backupPage===page)){backupStatus('已還原設定。');clearBackupList();return $('restoreSettings')}
+  }));
+  const page=backupPage;
+  item.textContent=t('還原備份：{date}（訊息 {id}）',{date,id:result.id});
+  row.append(item);list.append(row);
+ }
+ $('settingsBackupPage').textContent=t('第 {page} 頁，共找到 {count} 份可匯入的備份。',{page:offsets.length,count:result.entries.length});
+ if(result.skipped)backupStatus('已略過 {count} 份無效或不支援的備份。',{count:result.skipped});
+ else backupStatus(result.entries.length?'請選擇要還原的備份。':'此頁找不到 x32gram 設定備份。');
+ return $('settingsBackupListTitle');
+}
+$('restoreSettings').addEventListener('click',()=>settingsTransfer(async()=>{clearBackupList();return showBackupPage(0,[0])}));
+$('backupPrevious').addEventListener('click',()=>settingsTransfer(()=>showBackupPage(backupOffsets.at(-2),backupOffsets.slice(0,-1))));
+$('backupNext').addEventListener('click',()=>settingsTransfer(()=>showBackupPage(backupPage.nextOffset,[...backupOffsets,backupPage.nextOffset])));
 function renderSettingsAccount(){
  sponsoredSettings.bind(adapter);
  $('settingsAccountName').textContent=adapter?$('account').textContent:t('尚未登入');
