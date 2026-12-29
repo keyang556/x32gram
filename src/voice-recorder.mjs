@@ -1,9 +1,12 @@
 import {voiceMimeType,prepareVoiceNote,VOICE_MAX_BYTES,VOICE_MAX_SECONDS} from './voice-format.mjs';
+// Microphone capture/ownership spans the permission prompt and pause.
+// Do not play ordinary message cues during those phases.
+export const isRecordingCapturePhase=phase=>['requesting','recording','paused'].includes(phase);
 const stopTracks=stream=>{for(const track of stream?.getTracks?.()||[])try{track.stop()}catch{}};
 export function createVoiceRecorder({
  MediaRecorderClass=globalThis.MediaRecorder,mediaDevices=globalThis.navigator?.mediaDevices,
  secureContext=globalThis.isSecureContext,prepare=prepareVoiceNote,onState=()=>{},
- clock=()=>performance.now(),beforeRecording,allowed=()=>true,maxSeconds=VOICE_MAX_SECONDS,maxBytes=VOICE_MAX_BYTES
+ clock=()=>performance.now(),beforeRecording,beforeResume,allowed=()=>true,maxSeconds=VOICE_MAX_SECONDS,maxBytes=VOICE_MAX_BYTES
 }={}){
  let phase='idle',stream=null,recorder=null,token=0,prepared=null,startedAt=0,recordedMs=0,chunks=[],bytes=0,timer=null,convertAbort=null,resolveStopped=null,stopped=null;
  const mime=()=>voiceMimeType(MediaRecorderClass);
@@ -26,6 +29,8 @@ export function createVoiceRecorder({
     recorder.pause();emit('paused');
    }else{
     if(recordedMs>=maxSeconds*1000){void stop();return false;}
+    // Synchronously silence any cue before the recording includes audio again.
+    beforeResume?.();
     recorder.resume();startedAt=clock();emit('recording');armTimer();
    }
    return true;
