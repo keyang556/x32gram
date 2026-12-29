@@ -563,7 +563,7 @@ $('attachment').addEventListener('change',()=>{
 $('removeAttachment').addEventListener('click',()=>{if(busy)return;clearAttachments();clearFieldErrors('attachment');refreshVoiceControls();$('attachment').focus()});
 
 const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
- onPhase:phase=>{if(!['idle','ended','error'].includes(phase)){videoPlayer.close();stopVoicePlayback();}setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();},
+ onPhase:phase=>{if(!['idle','ended','error'].includes(phase)){videoPlayer.close();stopVoicePlayback();}setVoiceCallActive(['dialing','ringing','connecting','active','reconnecting'].includes(phase));refreshVoiceControls();},
  shouldRing:()=>!['recording','paused','requesting'].includes(voiceRecorder.getPhase()),
  notifyIncoming:(stillIncoming,video)=>{
   if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t(video?'收到 Telegram 視訊來電。':'收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});

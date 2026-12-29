@@ -4,6 +4,7 @@ import type { P2pVideoSource } from './mediaController.ts';
 import type { MediaStateMessage, P2pMessage } from './messages.ts';
 import type { NegotiatorCommand, NegotiatorEvent } from './negotiator.ts';
 
+import { audioCounters, audioTraffic, type AudioFlow } from './audioFlow.ts';
 import { DEBUG_CALLS } from '../util/compat.ts';
 import { logDebugMessage } from '../util/compat.ts';
 import { serializeSdp } from '../sdp/sdpModel.ts';
@@ -25,6 +26,9 @@ type P2pRemoteMedia = {
 
 export type P2pCallState = {
   connection: P2pConnectionState;
+  transportConnected: boolean;
+  transportStage: 'negotiating' | 'ice' | 'dtls' | 'media';
+  audioFlow: AudioFlow;
   local: {
     isMuted: boolean;
     videoSource: P2pVideoSource;
@@ -77,6 +81,15 @@ export class P2pCall {
 
   private isStarted = false;
 
+  private audioFlow: AudioFlow = 'checking';
+
+  private audioBaseline?: ReturnType<typeof audioCounters>;
+
+  private cancelAudioCheck?: NoneToVoidFunction;
+
+  private audioEpoch = 0;
+
+
   private isDestroyed = false;
 
   constructor(private options: P2pCallOptions) {
@@ -108,6 +121,7 @@ export class P2pCall {
       onCandidate: (sdpString) => this.send({ '@type': 'Candidates', candidates: [{ sdpString }] }),
       onIceStateChange: (state) => this.monitor.setIceState(state),
       onDtlsFailure: () => this.monitor.fail(),
+      onTransportChange: () => this.emitState(),
       onTrack: (track) => {
         const kind = track.kind === 'audio' ? 'remoteAudio' : 'remoteVideo';
         // The browser reports the same track again when its channel comes back
@@ -153,6 +167,7 @@ export class P2pCall {
     getNetworkInformation()?.removeEventListener('change', this.handleNetworkTypeChange);
     this.cancelOfferHold?.();
     this.monitor.destroy();
+    this.stopAudioCheck();
     this.media?.destroy();
     this.host?.destroy();
     this.earlyMessages = [];
@@ -233,6 +248,10 @@ export class P2pCall {
   getState(): P2pCallState {
     return {
       connection: this.connectionState,
+      transportConnected: this.transportConnected(),
+      transportStage: this.transportStage(),
+      audioFlow: this.audioFlow,
+
       local: {
         isMuted: this.media?.getIsMuted() ?? false,
         videoSource: this.media?.getVideoSource() ?? 'none',
@@ -364,8 +383,71 @@ export class P2pCall {
     this.monitor.notifyNetworkChange();
   };
 
+  private transportStage(): P2pCallState['transportStage'] {
+    const connection = this.host?.connection;
+    if (!connection) return 'negotiating';
+    if (!['connected', 'completed'].includes(connection.iceConnectionState)) return 'ice';
+    return connection.connectionState === 'connected' ? 'media' : 'dtls';
+  }
+
+  private transportConnected() {
+    const connection = this.host?.connection;
+    if (!connection || this.connectionState !== 'connected') return false;
+    // ICE success and a remote track event alone do not prove DTLS is ready.
+    return connection.connectionState === 'connected';
+  }
+
+  private stopAudioCheck() {
+    this.audioEpoch++;
+    this.cancelAudioCheck?.();
+    this.cancelAudioCheck = undefined;
+    this.audioBaseline = undefined;
+    this.audioFlow = 'checking';
+  }
+
+  private checkAudioFlow() {
+    const connection = this.host?.connection;
+    if (!connection || !this.transportConnected()) {
+      if (this.cancelAudioCheck || this.audioBaseline || this.audioFlow !== 'checking') this.stopAudioCheck();
+      return;
+    }
+    if (this.cancelAudioCheck || this.audioFlow === 'unavailable') return;
+    if (typeof connection.getStats !== 'function') {
+      this.audioFlow = 'unavailable';
+      return;
+    }
+    const epoch = ++this.audioEpoch;
+    const schedule = () => {
+      if (this.isDestroyed || epoch !== this.audioEpoch || !this.transportConnected()) return;
+      // Keep one cancellable 3-second sampler per connected call.
+      this.cancelAudioCheck = this.options.setTimer(async () => {
+        try {
+          const report = await connection.getStats();
+          if (this.isDestroyed || epoch !== this.audioEpoch || !this.transportConnected()) return;
+          const counters = audioCounters(report.values());
+          const flow = this.audioBaseline ? audioTraffic(counters, this.audioBaseline) : 'checking';
+          this.audioBaseline = counters;
+          if (flow !== this.audioFlow) {
+            this.audioFlow = flow;
+            this.options.onStateChange(this.getState());
+          }
+          schedule();
+        } catch {
+          if (this.isDestroyed || epoch !== this.audioEpoch) return;
+          this.audioFlow = 'unavailable';
+          this.cancelAudioCheck = undefined;
+          this.options.onStateChange(this.getState());
+        }
+      }, 3000);
+    };
+    schedule();
+  }
+
   private emitState() {
-    if (!this.isDestroyed) this.options.onStateChange(this.getState());
+    if (!this.isDestroyed) {
+      this.checkAudioFlow();
+      this.options.onStateChange(this.getState());
+    }
   }
 }
 
