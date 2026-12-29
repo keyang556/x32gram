@@ -11,7 +11,7 @@ function browser({old=false}={}){
  const client={postMessage:(data,ports)=>page.dispatchEvent(Object.assign(new Event('message'),{data,ports}))};
  const self={registration:{scope},skipWaiting(){},addEventListener:(type,f)=>{handlers[type]=f;},clients:{get:async id=>id==='page'?client:undefined,claim:async()=>{claims++;page.controller=worker;}}};
  const worker=Object.assign(new EventTarget(),{state:'activated',postMessage:(data,ports)=>{if(!old)handlers.message({data,ports,waitUntil(){}});}});
- vm.runInNewContext(readFileSync(new URL('../static/notification-worker.js',import.meta.url),'utf8'),{self,URL,Response,MessageChannel,Promise,Number,String,Infinity});
+ vm.runInNewContext(readFileSync(new URL('../static/notification-worker.js',import.meta.url),'utf8'),{self,URL,Response,MessageChannel,Promise,Number,String,Infinity,setTimeout,clearTimeout});
  const registration={scope,active:worker,update:async()=>{old=false;}};
  Object.assign(page,{startMessages(){},register:async()=>registration});
  const get=async(url,range,clientId='page')=>{let answer;handlers.fetch({clientId,request:{url,headers:new Headers(range?{Range:range}:{})},respondWith:r=>{answer=r;}});return answer;};
@@ -64,4 +64,22 @@ test('without streaming a video of any size is loaded in order, and a failure st
  for(let i=0;i<=6;i++)assert.equal(bytes[i*MIB],i);
  let calls=0;await assert.rejects(loadWhole({size:100*MIB,type:'video/mp4',part:async()=>{calls++;throw Error('offline');}},never,()=>{},1),/offline/);assert.ok(calls<=12);
  const stop=new AbortController();const loading=loadWhole({size:9,type:'video/mp4',part:(a,b,signal)=>new Promise((_,no)=>signal.addEventListener('abort',()=>no(signal.reason)))},stop.signal,()=>{});stop.abort();await assert.rejects(loading,{name:'AbortError'});
+});
+
+test('audio MIME uses shared worker ranges; aborting closes only the selected stream',async()=>{
+ const b=browser(),abort=new AbortController(),size=40*MIB+13,asked=[];
+ const audio=await b.streams.open({size,type:'audio/mpeg',signal:abort.signal,part:async(start,length)=>{asked.push(length);return new Uint8Array(length);}});
+ const video=await b.streams.open({size:12,type:'video/mp4',part:async(start,length)=>new Uint8Array(length)});
+ const result=await b.get(audio.url,'bytes='+40*MIB+'-');
+ assert.equal(result.headers.get('Content-Type'),'audio/mpeg');assert.equal(result.headers.get('Cache-Control'),'no-store');assert.equal((await result.arrayBuffer()).byteLength,13);
+ abort.abort();assert.equal((await b.get(audio.url,'bytes=0-')).status,503);assert.equal((await b.get(video.url,'bytes=0-')).status,206);
+ video.close();assert.deepEqual(asked,[13]);assert.equal(await b.streams.open({size,type:'audio/mpeg',part:async()=>{},signal:abort.signal}),null);
+});
+test('raw message constraints and restrictions returned on file-reference refresh are honored',async()=>{
+ let reads=0;const raw={id:5,media:{document:{id:9n,accessHash:1n,fileReference:Buffer.from([1]),dcId:2}}};
+ const client={getMessages:async()=>[{...raw,noforwards:true}],iterDownload:async function*(){reads++;throw Object.assign(Error('file-ref'),{errorMessage:'FILE_REFERENCE_EXPIRED'});}};
+ const {videoPart}=createVideoParts({client,Api,peer:id=>id,allowed:id=>id==='allowed'});
+ await assert.rejects(videoPart('denied',{id:5,raw},0,2),/RESTRICTED/);assert.equal(reads,0);
+ await assert.rejects(videoPart('allowed',{id:5,raw:{...raw,ttlPeriod:1}},0,2),/RESTRICTED/);assert.equal(reads,0);
+ await assert.rejects(videoPart('allowed',{id:5,raw},0,2),/RESTRICTED/);assert.equal(reads,1);
 });

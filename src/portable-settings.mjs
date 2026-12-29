@@ -1,5 +1,5 @@
 import {CHAT_ENTRY_CHOICES} from './chat-entry.mjs';
-import {SOUND_EVENTS,SOUND_ID_PATTERN,canonicalSoundId,resolveSoundChoice,soundPreset,normalizeSoundSettings} from './sounds.mjs';
+import {SOUND_EVENTS,SOUND_SCHEMES,SOUND_ID_PATTERN,canonicalSoundId,resolveSoundChoice,soundPreset,normalizeSoundSettings} from './sounds.mjs';
 import {COMMANDS,SHORTCUT_OPTIONS,normalizeShortcuts} from './shortcut-settings.mjs';
 import {BUFFER_EXPORT_CHOICES,STREAM_EXPORT_CHOICES} from './export-limits.mjs';
 import {SPONSOR_DISPLAY_CHOICES} from './sponsor-display.mjs';
@@ -8,7 +8,7 @@ export const invalidSettings=()=>Error('SETTINGS_BACKUP_INVALID');
 export const isRecord=v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
 export const exactKeys=(v,keys)=>isRecord(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const choice=options=>v=>{if(!options.includes(v))throw invalidSettings();return v};
-const soundSchemes=['telegram','x32','teepee','signal','element','off'];
+const soundSchemes=Object.keys(SOUND_SCHEMES);
 const volume=v=>{if(!Number.isFinite(v)||v<0||v>1)throw invalidSettings();return v};
 const soundId=v=>{if(typeof v!=='string'||!SOUND_ID_PATTERN.test(v))throw invalidSettings();return v};
 const shortcutIds=COMMANDS.map(([id])=>id);

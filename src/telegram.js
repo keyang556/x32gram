@@ -2,6 +2,7 @@ import {createSponsoredAccountAdapter} from './sponsored-settings.mjs';
 import {createSponsoredMessages} from './sponsored-messages.mjs';
 import {normalizeDraft,apiDraft} from './draft-sync.mjs';
 import {createForumAdapter,forumTopicId} from './forum-topics.mjs';
+import {normalizeReactions,createReactionAdapter} from './message-reactions.mjs';
 import {normalizePoll,createPollAdapter} from './polls.mjs';
 import {acknowledgedSendId} from './reliable-send.mjs';
 import {createDiscoveryAdapter} from './discovery.mjs';
@@ -49,7 +50,7 @@ function normalize(m,dialog) {
   const rich=normalizeRichMessage(m.richMessage);
   const concealed=normalizeMessageSpoilers(m.message|| (m.action?'服務訊息：'+m.action.className:''),m.entities);
   const text=rich?richMessageText(rich):concealed.text;
-  return {forumTopic:dialog?.entity?.forum?forumTopicId(m):null,rich,poll,spoiler:rich?null:concealed.spoiler,id:m.id,groupedId:groupedAttachmentId(m.groupedId),pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
+  return {reactions:normalizeReactions(m.reactions),forumTopic:dialog?.entity?.forum?forumTopicId(m):null,rich,poll,spoiler:rich?null:concealed.spoiler,id:m.id,groupedId:groupedAttachmentId(m.groupedId),pinned:!!m.pinned,silent:!!m.silent,sender:m.out?'我':m.postAuthor|| (m.sender?name(m.sender):'未知傳送者'),forwardedFrom:forward,read,serviceAction:!m.message&&m.action?m.action.className:null,links:rich?rich.links:messageLinks(m.message,m.entities),text,date:typeof m.date==='number'?m.date:Math.floor(new Date(m.date).getTime()/1000),out:!!m.out,replyTo:m.replyTo?.replyToMsgId||null,replyOutsideChat,edited:!!m.editDate,file,restricted,raw:m};
 }
 export async function connectTelegram(credentials,ask,onAuthError,{shouldLoadSponsors=()=>true}={}) {
   const {apiId,apiHash,phone,session,langCode='en'}=credentials;
@@ -139,13 +140,14 @@ async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
   }
 
   const {clear:clearSponsors,...sponsored}=createSponsoredMessages({client,Api,peer,shouldLoad:shouldLoadSponsors});
-  const videoParts=createVideoParts({client,Api,peer});
+  const videoParts=createVideoParts({client,Api,peer,allowed:id=>!!map.get(String(id))&&!map.get(String(id)).entity?.noforwards});
   const sponsoredAccount=createSponsoredAccountAdapter({client,Api,selfId:me.id});
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
    ...sponsored,...videoParts,...sponsoredAccount,
    setSponsoredSetting:async enabled=>{try{return await sponsoredAccount.setSponsoredSetting(enabled);}finally{clearSponsors();}},
    ...createForumAdapter({client,Api,peer,peerId:x=>utils.getPeerId(x),getDialog:id=>map.get(id),normalize,getDialogSnapshot}),
    ...createDiscoveryAdapter({client,Api,utils,map,formatDialog,normalize,name,selfId,loadSponsored:shouldLoadSponsors}),
+   ...createReactionAdapter({client,Api,utils,getDialog:id=>map.get(id),peer,selfId,premium:!!me.premium}),
    ...createPollAdapter({client,Api,utils,getDialog:id=>map.get(id),peer,normalize,randomId:()=>helpers.generateRandomLong(true),buffer:bytes=>Buffer.from(bytes)}),
    ...createBatchAdapter({client,peer,getDialog:id=>map.get(id),normalize,peerId:x=>utils.getPeerId(x)}),
    // Read the exact Dialog.draft field before each write. A missing peer or
@@ -420,7 +422,7 @@ async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
     const bytes=await client.downloadMedia(m.raw,{signal,progressCallback:(done,total)=>progress(Number(done)/Number(total||1))});
     abortIfRequested(signal);if(!bytes||typeof bytes==='string')throw Error('無法取得附件');return new Blob([bytes]);
    },
-   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onPoll,onReconcile,onDraft}={})=>{
+   subscribe:(onMessage,onDialogPatch,onTyping,onDeleted,{onEdit,onPinned,onPoll,onReaction,onReconcile,onDraft}={})=>{
     let active=true,disconnected=false;
     const isFresh=newMessageDeduper();
     const forumRefresh=new Map(),forumVersions=new Map();let forumTimer=null,forumVersion=0;
@@ -471,7 +473,7 @@ async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
      if(d.message?.id===m.id)d.message=m;
      onEdit?.(id,normalize(m,d));
     };
-    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateReadChannelDiscussionInbox,Api.UpdateReadChannelDiscussionOutbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages,Api.UpdateDraftMessage,Api.UpdateMessagePoll]});
+    const raw=new Raw({types:[Api.UpdateDeleteMessages,Api.UpdateDeleteChannelMessages,Api.UpdateReadHistoryOutbox,Api.UpdateReadChannelOutbox,Api.UpdateReadHistoryInbox,Api.UpdateReadChannelInbox,Api.UpdateReadChannelDiscussionInbox,Api.UpdateReadChannelDiscussionOutbox,Api.UpdateDialogUnreadMark,Api.UpdateDialogPinned,Api.UpdateNotifySettings,Api.UpdateUserTyping,Api.UpdateChatUserTyping,Api.UpdateChannelUserTyping,Api.UpdatePinnedDialogs,Api.UpdateFolderPeers,Api.UpdateDialogFilter,Api.UpdateDialogFilters,Api.UpdateDialogFilterOrder,Api.UpdatePinnedMessages,Api.UpdatePinnedChannelMessages,Api.UpdateDraftMessage,Api.UpdateMessagePoll,Api.UpdateMessageReactions]});
     const onRaw=u=>{
       if(!active)return;
       if(u.className==='UpdateDraftMessage'){
@@ -479,6 +481,11 @@ async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
        if(u.topMsgId||u.savedPeerId)return;
        const id=canonicalPeerId(u.peer,utils.getPeerId,selfId);
        if(id&&map.has(id))onDraft?.(id);
+       return;
+      }
+      if(u.className==='UpdateMessageReactions'){
+       const id=canonicalPeerId(u.peer,utils.getPeerId,selfId);
+       if(id&&!u.savedPeerId&&Number.isSafeInteger(u.msgId)&&u.msgId>0)onReaction?.(id,u.msgId,normalizeReactions(u.reactions));
        return;
       }
       if(u.className==='UpdateMessagePoll'){

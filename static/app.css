@@ -40,7 +40,7 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 
 #voiceRecorderSection{border-top:1px solid var(--border);margin:.75rem 0;padding-top:.5rem;min-width:0}#voiceRecorderSection h3{font-size:1rem;margin:.2rem 0}#voicePreview{width:100%;max-width:28rem;margin:.5rem 0}#voiceStatus:empty{margin:0}
 
-#voicePlayback{width:100%;max-width:28rem}#voicePlaybackPanel{border-top:1px solid var(--border);padding:.5rem 0;margin:.5rem 0}
+#voicePlaybackControls input[type=range]{width:100%;max-width:28rem;min-height:2.75rem;accent-color:var(--accent)}#voicePlaybackControls select{max-width:12rem}#voicePlaybackName{overflow-wrap:anywhere}#voicePlaybackPanel{border-top:1px solid var(--border);padding:.5rem 0;margin:.5rem 0}
 
 .soundChoice{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(10rem,1fr) auto;gap:.5rem;align-items:center;margin:.5rem 0}.soundChoice label{margin:0}.soundChoice select,.soundChoice button{width:100%;min-width:0;margin:0}@media(max-width:650px){.soundChoice{grid-template-columns:1fr 1fr}.soundChoice label{grid-column:1/-1}}
 
@@ -77,3 +77,5 @@ button,summary{min-height:2.75rem}#chatsPane,#conversation,#welcome{overflow-wra
 #localLockSettings input[type=radio]{width:auto;margin-inline-end:.5rem}
 
 #pollChoices{list-style:none;padding-inline-start:0}#pollChoices li{overflow-wrap:anywhere;padding:.25rem 0}#pollChoices input,#pollCreateMultiple{width:auto;min-width:1.25rem}#pollChoices label{min-height:44px;display:flex;align-items:center;gap:.5rem;font-weight:normal}#pollQuestion,#pollChoices{overflow-wrap:anywhere}#pollCreateAnswers{min-width:0}#pollCreateAnswers input{margin-bottom:.3rem}#pollCreateDialog button,#pollDialog button{margin:.25rem .15rem .25rem 0}#pollDialog fieldset{min-width:0}
+
+.reactionChoices{padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.5rem}.reactionChoices li{min-width:0;overflow-wrap:anywhere}.reactionChoices button{width:100%;text-align:start;overflow-wrap:anywhere}.reactionChoices button[aria-pressed=true]{background:var(--active);border:2px solid var(--accent);font-weight:bold}@media(forced-colors:active){.reactionChoices button[aria-pressed=true]{border:3px solid Highlight}}

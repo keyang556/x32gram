@@ -35,7 +35,7 @@ const BASE_SOUND_OPTIONS=Object.freeze({
  call_error:Object.freeze({android:'sounds/android/voip_failed.mp3',desktop:BASE_SOUND_SCHEMES.telegram.call_end,tgx:'sounds/tgx/voip_fail.mp3',ios:'sounds/ios/voip_fail.mp3',x32:BASE_SOUND_SCHEMES.x32.call_error})
 });
 export const SOUND_OPTIONS=Object.freeze(Object.fromEntries(Object.entries(BASE_SOUND_OPTIONS).map(([event,choices])=>[event,Object.freeze({...choices,...CLIENT_SOUND_OPTIONS[event]})])));
-export const SOUND_SCHEMES=Object.freeze({...BASE_SOUND_SCHEMES,signal:Object.freeze(Object.fromEntries(Object.entries(CLIENT_SOUND_PRESETS.signal).map(([event,id])=>[event,SOUND_OPTIONS[event][id]]))),element:Object.freeze(Object.fromEntries(Object.entries(CLIENT_SOUND_PRESETS.element).map(([event,id])=>[event,SOUND_OPTIONS[event][id]])))});
+export const SOUND_SCHEMES=Object.freeze({...BASE_SOUND_SCHEMES,...Object.fromEntries(Object.entries(CLIENT_SOUND_PRESETS).map(([scheme,choices])=>[scheme,Object.freeze(Object.fromEntries(Object.entries(choices).filter(([event,id])=>SOUND_OPTIONS[event]?.[id]).map(([event,id])=>[event,SOUND_OPTIONS[event][id]])))]))});
 // One selectable ID per event/blob. Labels list every verified equivalent source.
 const LABELS=Object.freeze({
  sent:{android:'Telegram Android / Telegram X',webk:'Telegram Web K / Unigram'},
@@ -89,7 +89,7 @@ export function normalizeSoundSettings(s={}){
  const individual=!!s.choices&&typeof s.choices==='object'&&!Array.isArray(s.choices),defaults=soundPreset(s.scheme);
  const oldOff=individual&&SOUND_EVENTS.filter(e=>!Object.hasOwn(CONTEXT_SOUND_EVENTS,e)).every(e=>s.choices[e]==='off'||(e==='call_connected'&&!Object.hasOwn(s.choices,e)));
  for(const event of SOUND_EVENTS){choices[event]=individual?(!Object.hasOwn(s.choices,event)&&Object.hasOwn(CONTEXT_SOUND_EVENTS,event)&&oldOff?'off':resolveSoundChoice(event,Object.hasOwn(s.choices,event)?s.choices[event]:undefined)):defaults[event];}
- const scheme=['telegram','x32','teepee','signal','element','off'].find(p=>SOUND_EVENTS.every(event=>choices[event]===soundPreset(p)[event]))||'custom';
+ const scheme=['telegram','x32','teepee',...Object.keys(CLIENT_SOUND_PRESETS),'off'].find(p=>SOUND_EVENTS.every(event=>choices[event]===soundPreset(p)[event]))||'custom';
  return {scheme,volume:Number.isFinite(s.volume)?Math.min(1,Math.max(0,s.volume)):.45,choices};
 }
 export function soundPath(settings,event){const choice=settings.choices?.[event];return choice==='inherit'&&Object.hasOwn(CONTEXT_SOUND_EVENTS,event)?soundPath(settings,CONTEXT_SOUND_EVENTS[event]):validSoundChoice(event,choice)&&choice!=='off'?SOUND_OPTIONS[event][choice]:undefined}
