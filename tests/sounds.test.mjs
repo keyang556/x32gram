@@ -100,7 +100,7 @@ test('Per-event source aliases deduplicate identical official sound files',async
 
 test('x32 remains the canonical author scheme and label; legacy minimal resolves without resetting',async()=>{
  const {soundOptionLabel,canonicalSoundId}=await import('../src/sounds.mjs');
- assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','teepee','off','signal','element']);
+ assert.deepEqual(Object.keys(SOUND_SCHEMES),['telegram','x32','teepee','off','signal','nvgram','sona','element']);
  for(const event of SOUND_EVENTS.filter(e=>validSoundChoice(e,'x32'))){
   assert.equal(soundOptionLabel(event,'x32'),'x32');
   assert.match(SOUND_OPTIONS[event].x32,/^sounds\/x32\//);
@@ -174,4 +174,27 @@ test('Signal active-state connected cue stops ringback, is opt-in, and stays one
  p.stopCall();p.configure({scheme:'x32'});p.setCallCue('connecting');const old=played.length;
  p.finishConnecting({connected:true});assert.equal(played.length,old);
  p.stopCall();
+});
+
+test('NVGram and Sona presets reuse equal assets, preserve existing defaults and round-trip portable preferences',async()=>{
+ const {soundPath,soundOptionLabel,resolveSoundChoice}=await import('../src/sounds.mjs');
+ const nv=normalizeSoundSettings({scheme:'nvgram'}),sona=normalizeSoundSettings({scheme:'sona'});
+ assert.equal(nv.scheme,'nvgram');assert.equal(sona.scheme,'sona');
+ assert.equal(nv.choices.call_connecting,'off');assert.equal(sona.choices.call_connecting,'off');
+ assert.equal(soundPath(nv,'received'),soundPath(nv,'notification'));
+ assert.equal(soundPath(nv,'call_connected'),SOUND_OPTIONS.call_connecting.desktop);
+ assert.equal(soundPath(nv,'call_incoming'),SOUND_OPTIONS.call_incoming.desktop);
+ assert.equal(resolveSoundChoice('notification','nvgram'),'desktop');
+ assert.match(soundOptionLabel('notification','desktop'),/NVGram/);
+ assert.equal(soundPath(sona,'call_connected'),'sounds/sona/connected.wav');
+ assert.equal(soundPath(sona,'notification'),soundPath(normalizeSoundSettings(),'notification'));
+ for(const event of ['sent','voice_start','voice_cancel'])assert.match(soundPath(nv,event),/sounds\/nvgram\//);
+ assert.equal(normalizeSoundSettings().choices.received,'android');
+ assert.equal(normalizeSoundSettings().choices.call_connected,'off');
+ const {encodeSettings,decodeSettings}=await import('../src/settings-sync.mjs');
+ for(const settings of [nv,sona]){
+  const restored=decodeSettings(encodeSettings({sounds:{volume:.31,choices:settings.choices}}));
+  assert.equal(normalizeSoundSettings(restored.sounds).scheme,settings.scheme);
+  assert.deepEqual(restored.sounds.choices,settings.choices);
+ }
 });

@@ -1,4 +1,5 @@
 import {publicMessageText} from './message-spoilers.mjs';
+import {reactionSummary} from './message-reactions.mjs';
 import {richMessageText} from './rich-message.mjs';
 import {t,getLocale} from './i18n.mjs';
 const separator=()=>getLocale().startsWith('zh')?'，':', ';
@@ -35,6 +36,7 @@ export function messageParts(message,chat,loaded=[],now=new Date()){
   const original=q?[q.poll?t('投票：{question}',{question:q.poll.question}):'',q.file?[t(q.file.kind),q.file.name,bytes(q.file.size)].filter(Boolean).join(separator()):'',q.rich?richMessageText(q.rich,t).replace(/\s+/g,' ').slice(0,240)+(richMessageText(q.rich,t).length>240?'…':''):messageText(q)].filter(Boolean).join(separator()):'';
   meta(t('原始訊息：{text}',{text:original||t(q?'無文字內容':'尚未載入')}));
  }
+ meta(reactionSummary(m.reactions,t,getLocale()));
  if(m.pinned)meta(t('已置頂訊息'));
  if(m.edited)meta(t('已編輯'));
  if(m.restricted)meta(t('禁止轉傳或儲存'));

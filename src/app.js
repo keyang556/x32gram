@@ -4,12 +4,16 @@ import {sponsorLink} from './sponsor-link.mjs';
 import {sponsorViewWatch} from './sponsor-view.mjs';
 import {sponsorVideo} from './sponsored-messages.mjs';
 import {createVideoPlayer} from './video-player.mjs';
+import {createVideoStreams} from './video-stream.mjs';
+import {createAudioPlayer,isAudioMessage} from './audio-player.mjs';
 import {createSponsorReportUI,sponsorInfo,sponsorText,sponsorTitle} from './sponsor-ui.mjs';
 import {createDraftSync} from './draft-sync.mjs';
 import {createTabOwnership} from './tab-ownership.mjs';
 import {createForumUI} from './forum-ui.mjs';
 import {createComposerDrafts,ordinaryDraft} from './composer-draft.mjs';
 import {snapshotEntities,getEditEntities,remapComposeEntities,applyComposeFormat,clearComposeStyles} from './composer-entities.mjs';
+import {createReactionUI} from './reaction-ui.mjs';
+import {reactionCanOpen} from './message-reactions.mjs';
 import {createPollUI} from './poll-ui.mjs';
 import {createSendAttempt,runSendAttempt,canRetrySend,reviewSend} from './reliable-send.mjs';
 import {createShortcutSettings} from './shortcut-settings.mjs';
@@ -298,13 +302,13 @@ function updatePane(){
  $('backChats').hidden=!current;
  for(const id of ['prev','next','actions','selectionStatus'])$(id).hidden=mobile();
 }
-function setPane(view){if(view==='chats'&&mobile()&&voiceCaptureActive()&&!voiceSending)cancelVoiceCapture();mobileView=view;updatePane();}
+function setPane(view){if(view==='chats'&&mobile()){if(voiceCaptureActive()&&!voiceSending)cancelVoiceCapture();stopVoicePlayback({restoreFocus:false});}mobileView=view;updatePane();}
 function updateLayout(){
  const next=resolveLayout(layoutPreference,layoutQuery.matches);
  if(next===layoutMode)return;
  const focused=document.activeElement,wasInHistory=!!focused?.closest('#history');
  if(next==='mobile')mobileView=focused?.closest('#chatsPane')||!current?'chats':'conversation';
- layoutMode=next;updatePane();if(!conversationVisible()&&voiceCaptureActive()&&!voiceSending)cancelVoiceCapture();
+ layoutMode=next;updatePane();if(!conversationVisible()){if(voiceCaptureActive()&&!voiceSending)cancelVoiceCapture();stopVoicePlayback({restoreFocus:false});}
  if(current)renderHistory({focus:wasInHistory&&conversationVisible()});
  if(!conversationVisible()&&focused?.closest('#conversation'))focusChat();
 }
@@ -322,7 +326,7 @@ const dialogName=d=>d?.isSelf?t('我的收藏'):adapter?.demo?t(d?.name||'聊天
 const chatSeparator=()=>getLocale().startsWith('zh')?'，':', ';
 const dialogTitle=d=>[dialogName(d),...dialogBadges(d,t,{includeUnread:false})].filter(Boolean).join(chatSeparator());
 function refreshLocaleUI(){
- applyStaticLocale();renderDraftSync();keyboardSettings.render();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();
+ applyStaticLocale();renderDraftSync();keyboardSettings.render();renderFolderOptions();renderCountries();updateAppConfigStatus();updateUploadLimit();refreshVoiceControls();audioPlayer.refreshLocale();
  $('langPackStatus').textContent=t('本機語言包');$('soundStatus').textContent='';renderNotificationSettings(notificationStatusKey);updateSounds();
  $('logout').textContent=t(adapter?.demo?'離開示範':'登出 Telegram');
  $('send').textContent=t(editId?'儲存編輯':'傳送');
@@ -559,7 +563,7 @@ $('attachment').addEventListener('change',()=>{
 $('removeAttachment').addEventListener('click',()=>{if(busy)return;clearAttachments();clearFieldErrors('attachment');refreshVoiceControls();$('attachment').focus()});
 
 const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
- onPhase:phase=>{if(!['idle','ended','error'].includes(phase))videoPlayer.close();setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();if(['dialing','ringing','connecting','active'].includes(phase))stopVoicePlayback();},
+ onPhase:phase=>{if(!['idle','ended','error'].includes(phase)){videoPlayer.close();stopVoicePlayback();}setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();},
  shouldRing:()=>!['recording','requesting'].includes(voiceRecorder.getPhase()),
  notifyIncoming:(stillIncoming,video)=>{
   if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t(video?'收到 Telegram 視訊來電。':'收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
@@ -730,6 +734,7 @@ function focusChatEntry(){
  chooseMsg(history.at(-1).id,true);
 }
 function renderHistory({focus=false}={}){
+ reactionUI.invalidate();
  $('forumNotice').hidden=!currentChat()?.forum;
  const focusedRow=document.activeElement?.closest('#history li');
  const oldFocus=focusedRow?.querySelector('.message-focus[data-id]')?.dataset.id;
@@ -791,6 +796,13 @@ function renderHistory({focus=false}={}){
   renderMessageSpoiler(row,m,{primary,t,say,onFocus:()=>{chooseMsg(id);queueRead(m.id)}});
   // Media and quote controls are sibling native controls, never nested in
   // the message activation target. Text-only messages take one swipe on mobile.
+  let reactionButton=row.querySelector('.message-reactions');
+  if(adapter?.getReactionDetails&&reactionCanOpen(m,currentChat())&&m.reactions?.results.some(r=>r.count>0)){
+   if(!reactionButton){reactionButton=button('表情回應',()=>openReactions(history.find(x=>String(x.id)===id),reactionButton));
+    reactionButton.className='message-reactions';reactionButton.setAttribute('aria-haspopup','dialog');
+    reactionButton.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.append(reactionButton);}
+   if(reactionButton.textContent!==t('表情回應'))reactionButton.textContent=t('表情回應');
+  }else reactionButton?.remove();
   let pollButton=row.querySelector('.message-poll');
   if(m.poll&&adapter?.getPoll){
    if(!pollButton){pollButton=button('查看投票',()=>{const message=history.find(x=>String(x.id)===id);pollUI.openVote(message,pollButton)});
@@ -801,7 +813,7 @@ function renderHistory({focus=false}={}){
   let voicePlay=row.querySelector('.message-voice');
   if(canPlayVoiceMessage(m)){
    if(!voicePlay){voicePlay=button('播放語音訊息',()=>{const message=history.find(x=>String(x.id)===id);void playVoiceMessage(message,voicePlay)});voicePlay.className='message-voice';voicePlay.addEventListener('focus',()=>{chooseMsg(id);queueRead(m.id)});row.insertBefore(voicePlay,primary.nextElementSibling)}
-   voicePlay.textContent=t('播放語音訊息');
+   const playLabel=t(m.file.kind==='語音訊息'?'播放語音訊息':'播放音訊');if(voicePlay.textContent!==playLabel)voicePlay.textContent=playLabel;
   }else voicePlay?.remove();
   let videoPlay=row.querySelector('.message-video');
   if(canPlayVideo(m)){
@@ -847,6 +859,7 @@ function renderHistory({focus=false}={}){
   if(row!==cursor)list.insertBefore(row,cursor);cursor=row.nextElementSibling;
  }
  for(const row of oldRows.values())row.remove();
+ audioPlayer.check();
  renderMessageSections();
  placeSponsorItems();
  if(selectedSponsor&&$('history').querySelector('.sponsor-focus[data-sponsor-id="'+selectedSponsor+'"]'))chooseSponsor(selectedSponsor,conversationVisible()&&focus);
@@ -1126,7 +1139,9 @@ async function goToLatest(){
  if(historyWindowEnd!==null){await refreshHistory();if(historyWindowEnd!==null)return;}
  if(history.length)chooseMsg(history.at(-1).id,true);else focusCompose();
 }
-const videoPlayer=createVideoPlayer({$,t});
+const mediaStreams=createVideoStreams();
+const videoPlayer=createVideoPlayer({$,t,streams:mediaStreams});
+const audioPlayer=createAudioPlayer({$,t,streams:mediaStreams});
 async function addSponsorPicture(a,img,media,width){
  const pictures=sponsorPictures;
  try{
@@ -1300,7 +1315,7 @@ function finishTransfer(){const focused=document.activeElement===$('cancelTransf
 // released before any format conversion or upload. Only explicit Send or a second Ctrl+R sends.
 let voiceOwner=null,voiceSending=false,voiceCallActive=false,voiceStatusKey='',voicePreviewUrl=null,voicePreviewBlob=null,voiceElapsedTimer=null,lastVoicePhase='idle';
 const voiceErrors={VOICE_UNSUPPORTED:'此瀏覽器不支援安全的 Opus 麥克風錄音。',VOICE_MIC_DENIED:'無法使用麥克風，請檢查權限與裝置。',VOICE_RECORD_FAILED:'語音錄音失敗，未傳送任何內容。',VOICE_MIC_ENDED:'麥克風連線已中斷，錄音已取消。',VOICE_EMPTY:'錄音沒有音訊資料。',VOICE_FORMAT_FAILED:'無法將錄音轉換成 Telegram 所需的單聲道 Ogg Opus，未傳送任何內容。',VOICE_TOO_LARGE:'錄音超過大小限制，已取消。',VOICE_CANCELED:'錄音已取消。'};
-const voicePhases={requesting:'正在等待麥克風權限，尚未錄音。',recording:'正在錄音。',processing:'錄音已停止，正在準備語音訊息。',ready:'錄音已完成，可以試聽或傳送。'};
+const voicePhases={requesting:'正在等待麥克風權限，尚未錄音。',recording:'正在錄音。',paused:'錄音已暫停，麥克風仍連線。',processing:'錄音已停止，正在準備語音訊息。',ready:'錄音已完成，可以試聽或傳送。'};
 function canUseVoice(){return !!(adapter?.sendVoice&&current&&!busy&&!pendingSendLimit()&&!currentPendingSend()&&!voiceCallActive&&callUi.getPhase()!=='incoming'&&!editId&&conversationVisible()&&!$('conversationControls').hidden&&currentChat()?.canPost!==false&&document.visibilityState==='visible'&&!document.querySelector('dialog[open]'));}
 function canStartVoice(){return canUseVoice()&&voiceRecorder.getPhase()==='idle'&&!selectionRejected&&!selectedAttachments.length&&!$('messageText').value.trim();}
 const voiceCaptureActive=()=>voiceRecorder.getPhase()!=='idle'||voiceSending;
@@ -1312,12 +1327,14 @@ function showVoiceElapsed(){
  $('voiceElapsed').textContent=t('語音錄音時間：{time}',{time});
 }
 function refreshVoiceControls(){
- const phase=voiceRecorder.getPhase(),recording=phase==='recording',ready=phase==='ready',idle=phase==='idle';
+ const phase=voiceRecorder.getPhase(),recording=phase==='recording',paused=phase==='paused',capturing=recording||paused,ready=phase==='ready',idle=phase==='idle';
  $('recordVoice').hidden=!idle;$('recordVoice').disabled=!voiceRecorder.supported()||!canStartVoice();
- $('stopVoice').hidden=!recording;$('stopVoice').disabled=!recording;
+ $('stopVoice').hidden=!capturing;$('stopVoice').disabled=!capturing;
+ const pause=$('pauseVoice');pause.hidden=!capturing||!voiceRecorder.canPause();pause.disabled=pause.hidden;
+ const pauseLabel=t(paused?'繼續錄音':'暫停錄音');if(pause.textContent!==pauseLabel)pause.textContent=pauseLabel;
  $('cancelVoice').hidden=idle||voiceSending;$('sendVoice').hidden=!ready;$('sendVoice').disabled=voiceSending||busy||!voiceOwnerValid()||voiceCallActive||!!editId||!conversationVisible();
- $('voiceElapsed').hidden=!recording&&!ready;
- if(recording||ready)showVoiceElapsed();
+ $('voiceElapsed').hidden=!capturing&&!ready;
+ if(capturing||ready)showVoiceElapsed();
  const item=voiceRecorder.getPrepared(),preview=$('voicePreview'),blob=ready&&!voiceSending?item?.blob:null;
  if(voicePreviewBlob!==blob){
   preview.pause();preview.removeAttribute('src');
@@ -1335,8 +1352,8 @@ function refreshVoiceControls(){
 }
 function voiceStateChanged({phase,error}){
  const previous=lastVoicePhase;lastVoicePhase=phase;
- if(phase==='processing'&&previous==='recording')queueMicrotask(()=>{if(['processing','ready'].includes(voiceRecorder.getPhase()))sounds.play('voice_end');});
- if(phase==='idle'&&error==='VOICE_CANCELED'&&['recording','processing','ready'].includes(previous)&&!voiceCallActive&&document.visibilityState==='visible')sounds.play('voice_cancel');
+ if(phase==='processing'&&['recording','paused'].includes(previous))queueMicrotask(()=>{if(['processing','ready'].includes(voiceRecorder.getPhase()))sounds.play('voice_end');});
+ if(phase==='idle'&&error==='VOICE_CANCELED'&&['recording','paused','processing','ready'].includes(previous)&&!voiceCallActive&&document.visibilityState==='visible')sounds.play('voice_cancel');
  if(phase==='idle'&&previous==='requesting')sounds.stop();
 
  clearInterval(voiceElapsedTimer);voiceElapsedTimer=null;
@@ -1346,9 +1363,9 @@ function voiceStateChanged({phase,error}){
  const activeId=document.activeElement?.id;refreshVoiceControls();
  if(phase==='requesting'&&activeId==='recordVoice')$('cancelVoice').focus();
  if(phase==='recording'&&activeId==='cancelVoice')$('stopVoice').focus();
- if(phase==='processing'&&activeId==='stopVoice')$('cancelVoice').focus();
+ if(phase==='processing'&&['stopVoice','pauseVoice'].includes(activeId))$('cancelVoice').focus();
  if(phase==='ready'&&activeId==='cancelVoice')$('sendVoice').focus();
- if(phase==='idle'&&['cancelVoice','stopVoice','sendVoice'].includes(activeId)&&!$('recordVoice').disabled)$('recordVoice').focus();
+ if(phase==='idle'&&['cancelVoice','stopVoice','pauseVoice','sendVoice'].includes(activeId)&&!$('recordVoice').disabled)$('recordVoice').focus();
 }
 function cancelVoiceCapture(){if(voiceRecorder.getPhase()!=='idle')voiceRecorder.cancel('VOICE_CANCELED');}
 function setVoiceCallActive(active){if(voiceCallActive===!!active)return;voiceCallActive=!!active;if(voiceCallActive)cancelVoiceCapture();refreshVoiceControls();}
@@ -1358,6 +1375,7 @@ async function startVoice(){
 }
 $('recordVoice').addEventListener('click',startVoice);
 $('stopVoice').addEventListener('click',()=>voiceRecorder.stop());
+$('pauseVoice').addEventListener('click',()=>voiceRecorder.togglePause());
 $('cancelVoice').addEventListener('click',cancelVoiceCapture);
 // Only the adapter may announce the network commit boundary. Upload progress
 // at 100% is not server acceptance of a voice message.
@@ -1444,39 +1462,38 @@ async function sendVoiceRecording(expectedOwner=voiceOwner){
 $('sendVoice').addEventListener('click',()=>sendVoiceRecording());
 for(const id of ['messageText','attachment'])$(id).addEventListener(id==='messageText'?'input':'change',refreshVoiceControls);
 document.addEventListener('keydown',e=>{
- const command=voiceShortcut(e,{phase:voiceRecorder.getPhase(),inside:!!(current&&conversationVisible()&&!$('conversationControls').hidden&&e.target.closest?.('#conversation')),inModal:!!document.querySelector('dialog[open]'),sending:voiceSending,canStart:canStartVoice()&&voiceRecorder.supported()});
+ const command=voiceShortcut(e,{phase:voiceRecorder.getPhase(),inside:!!(current&&conversationVisible()&&!$('conversationControls').hidden&&e.target.closest?.('#conversation')),inModal:!!document.querySelector('dialog[open]'),sending:voiceSending,canStart:canStartVoice()&&voiceRecorder.supported(),canPause:voiceRecorder.canPause()});
  if(!command)return;
  e.preventDefault();
  if(command==='start')startVoice();
  else if(command==='stopAndSend')stopAndSendVoice(voiceRecorder,voiceOwner,owner=>owner===voiceOwner&&voiceOwnerValid(),sendVoiceRecording).catch(fail);
  else if(command==='send')sendVoiceRecording();
  else if(command==='cancel')cancelVoiceCapture();
+ else if(command==='togglePause')voiceRecorder.togglePause();
  else if(command==='unavailable')writeVoiceStatus('目前無法開始錄音，請檢查輸入框與錄音按鈕。');
 });
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&['requesting','recording'].includes(voiceRecorder.getPhase()))cancelVoiceCapture();else refreshVoiceControls();});
-window.addEventListener('pagehide',()=>{cancelVoiceCapture();transferController?.abort();});
-for(const d of document.querySelectorAll('dialog'))new MutationObserver(()=>{if(d.open&&['requesting','recording'].includes(voiceRecorder.getPhase()))cancelVoiceCapture();}).observe(d,{attributes:true,attributeFilter:['open']});
-let voicePlaybackAbort=null,voicePlaybackUrl=null,voicePlaybackToken=0,voicePlaybackOpener=null;
-function canPlayVoiceMessage(m){return !!(m?.file?.kind==='語音訊息'&&!m.restricted&&m.file.size>0&&m.file.size<=32*1024*1024);}
-function stopVoicePlayback(){
- voicePlaybackToken++;voicePlaybackAbort?.abort();voicePlaybackAbort=null;
- const panel=$('voicePlaybackPanel'),player=$('voicePlayback'),focused=panel.contains(document.activeElement);
- player.pause();player.removeAttribute('src');player.load();if(voicePlaybackUrl)URL.revokeObjectURL(voicePlaybackUrl);voicePlaybackUrl=null;panel.hidden=true;
- if(focused&&voicePlaybackOpener?.isConnected)voicePlaybackOpener.focus();voicePlaybackOpener=null;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&['requesting','recording','paused'].includes(voiceRecorder.getPhase()))cancelVoiceCapture();else refreshVoiceControls();});
+window.addEventListener('pagehide',()=>{stopVoicePlayback({restoreFocus:false});cancelVoiceCapture();transferController?.abort();});
+for(const d of document.querySelectorAll('dialog'))new MutationObserver(()=>{if(d.open&&['requesting','recording','paused'].includes(voiceRecorder.getPhase()))cancelVoiceCapture();if(d.open&&d.id==='localLockDialog')stopVoicePlayback({restoreFocus:false});}).observe(d,{attributes:true,attributeFilter:['open']});
+function canPlayVoiceMessage(m){
+ return isAudioMessage(m)&&!currentChat()?.restricted&&!!(adapter?.videoPart&&m.raw?.media?.document?.id||m.file.blob instanceof Blob);
 }
+function stopVoicePlayback(options){audioPlayer.close(options);}
 async function playVoiceMessage(m,opener){
- if(!canPlayVoiceMessage(m)||!adapter||voiceCaptureActive()||voiceCallActive)return;
- stopVoicePlayback();const token=++voicePlaybackToken,a=adapter,id=current,controller=new AbortController();voicePlaybackAbort=controller;voicePlaybackOpener=opener;
- const panel=$('voicePlaybackPanel'),player=$('voicePlayback');panel.hidden=false;$('voicePlaybackStatus').textContent=t('正在準備語音訊息…');
- try{
-  const blob=await a.download(m,()=>{},{signal:controller.signal});if(token!==voicePlaybackToken||a!==adapter||id!==current)return;
-  if(!(blob instanceof Blob)||!blob.size||blob.size>32*1024*1024)throw Error('VOICE_INVALID');
-  voicePlaybackUrl=URL.createObjectURL(new Blob([blob],{type:'audio/ogg'}));player.src=voicePlaybackUrl;
-  $('voicePlaybackStatus').textContent=t('語音訊息已載入。');
-  try{await player.play()}catch{if(token===voicePlaybackToken)$('voicePlaybackStatus').textContent=t('請使用播放器播放語音訊息。')}
- }catch(e){if(token===voicePlaybackToken&&!controller.signal.aborted)$('voicePlaybackStatus').textContent=t('無法播放語音訊息。')}
+ const a=adapter,id=current;if(!a||!canPlayVoiceMessage(m)||voiceCaptureActive()||voiceCallActive||document.querySelector('dialog[open]'))return;
+ // Keep this playback tied to the original peer/document. A replaced,
+ // deleted or newly restricted message stops its stream immediately.
+ const docId=String(m.raw?.media?.document?.id||'');
+ const valid=()=>{const row=history.find(x=>String(x.id)===String(m.id));return !!(a===adapter&&id===current&&conversationVisible()&&canPlayVoiceMessage(row)&&row.file.size===m.file.size&&row.file.kind===m.file.kind&&row.file.name===m.file.name&&String(row.raw?.media?.document?.id||'')===docId&&!localLock.isLocked());};
+ const part=async(start,length,signal)=>{
+  if(!valid())throw Error('AUDIO_RESTRICTED_OR_REPLACED');
+  signal.throwIfAborted();
+  const bytes=m.file.blob instanceof Blob?new Uint8Array(await m.file.blob.slice(start,start+length).arrayBuffer()):await a.videoPart(id,m,start,length,signal);
+  if(!valid())throw Error('AUDIO_RESTRICTED_OR_REPLACED');
+  signal.throwIfAborted();return bytes;
+ };
+ await audioPlayer.open({message:m,part,valid,opener,focusFallback:()=>{if(current&&conversationVisible())focusHistory();}});
 }
-$('closeVoicePlayback').addEventListener('click',stopVoicePlayback);
 let linkReviewOpener=null;
 function showLinkReview(link,opener){
  const review=reviewMessageLink(link),d=$('linkReviewDialog');if(!review||d.open||document.querySelector('dialog[open]:not(#videoDialog)'))return;
@@ -1578,7 +1595,6 @@ function applyCurrentDeletion(ids){
   drafts.dropReply(current,mid);if(replyTo===mid||editId===mid)clearReply();
   if(!history.some(m=>m.id===mid))continue;
   const result=afterDeletion(history,mid,selectedMessage);history=result.remaining;selectedMessage=result.selected;changed=true;
-  if(voicePlaybackOpener?.closest('#history li')?.querySelector('.message-focus')?.dataset.id===String(mid))stopVoicePlayback();
  }
  if(changed){renderHistory();if(focused&&!history.length&&!document.querySelector('dialog[open]'))focusCompose();}
  return changed;
@@ -1594,6 +1610,39 @@ function receiveDeletion(event){
  }
  if(changed)renderChats();
 }
+const reactionUI=createReactionUI({$,t,getLocale,getAdapter:()=>adapter,getChat:currentChat,getMessage:mid=>history.find(m=>m.id===mid),getGeneration:()=>generation,
+ isBusy:()=>busy||loadingOlder||settingsTransferBusy||chatActionBusy||voiceCaptureActive(),setBusy:value=>{busy=value;refreshVoiceControls()},
+ onChanged:(mid,reactions)=>{const m=history.find(x=>x.id===mid);if(m){m.reactions=reactions;liveRevision++;renderHistory();}},
+ focusFallback:focusHistory});
+function openReactions(message,opener){
+ if(message)reactionUI.open(message,opener,()=>msgLabel(history.find(x=>x.id===message.id)||message));
+}
+// Only short-poll visible incoming messages that already have reactions,
+// as required by Telegram. Bound the page, skip background/other dialogs and
+// discard results after a concurrent message change or chat/account switch.
+let reactionRefreshRunning=false;
+setInterval(async()=>{
+ const a=adapter,id=current,gen=generation,revision=liveRevision;
+ if(reactionRefreshRunning||!id||!a?.refreshReactionCounts||currentChat()?.isSelf||!conversationVisible()||isPageBackground()||busy||loadingOlder||document.querySelector('dialog[open]'))return;
+ const box=$('history').getBoundingClientRect();
+ const ids=[],models=new Map(history.map(m=>[String(m.id),m]));
+ for(const control of $('history').querySelectorAll('.message-focus[data-id]')){
+  if(ids.length>=30)break;
+  const rect=control.getBoundingClientRect();
+  if(rect.bottom<=Math.max(0,box.top)||rect.top>=Math.min(innerHeight,box.bottom))continue;
+  const m=models.get(control.dataset.id);
+  if(m&&!m.out&&!m.reactions?.tags&&(m.raw?.reactions||m.reactions?.results.some(r=>r.count>0)))ids.push(m.id);
+ }
+ if(!ids.length)return;
+ reactionRefreshRunning=true;
+ try{
+  const patches=await a.refreshReactionCounts(id,ids);
+  if(a!==adapter||id!==current||gen!==generation||revision!==liveRevision||busy||document.querySelector('dialog[open]'))return;
+  let changed=false;
+  for(const patch of patches){const m=history.find(x=>x.id===patch.mid);if(m&&JSON.stringify(m.reactions)!==JSON.stringify(patch.reactions)){m.reactions=patch.reactions;changed=true;}}
+  if(changed){liveRevision++;renderHistory();}
+ }catch{}finally{reactionRefreshRunning=false;}
+},20000);
 const pollUI=createPollUI({$,t,getAdapter:()=>adapter,getChat:currentChat,
  isBusy:()=>busy||loadingOlder||settingsTransferBusy||chatActionBusy||voiceCaptureActive()||!!currentPendingSend()||pendingSendLimit(),setBusy:value=>{busy=value;refreshVoiceControls()},
  onChanged:m=>{if(history.some(x=>x.id===m.id)){merge([m]);renderHistory()}},
@@ -1668,6 +1717,7 @@ function showActions(opener){
  const action=(label,fn)=>buttons.append(button(label,async()=>{closeActions();try{await fn()}catch(e){fail(e)}}));
  if(adapter?.batchMessages)action('選取多則訊息',()=>batchUI.open(actionOpener));
  if(!currentChat()?.forum||m.forumTopic===1)action('回覆',()=>beginReply(m));
+ if(adapter?.getReactionDetails&&reactionCanOpen(m,currentChat()))action('查看或變更表情回應',()=>{if(id===current)openReactions(history.find(x=>x.id===m.id),actionOpener)});
  if(m.poll)action('查看投票',()=>pollUI.openVote(m,actionOpener));
  if(m.out&&m.text&&!m.rich&&!m.poll)action('編輯',()=>beginEdit(m));
  if(adapter?.setMessagePinned&&pinScopes(m,currentChat()).length)action(m.pinned?'取消置頂訊息':'置頂訊息',()=>pinUI.openChange(m,actionOpener));
@@ -1979,6 +2029,7 @@ async function begin(a){if(!a.demo&&(pageFrozen||!tabOwnership.isOwned()))throw 
   merge([m]);if(replyTarget?.id===m.id)replyTarget=m;refreshReplyPreview();renderHistory();},
  onPinned:(id,ids,pinned)=>{if(adapter!==a)return;liveRevision++;if(id!==current)return;
   const selected=new Set(ids);for(const m of history)if(selected.has(m.id))m.pinned=pinned;renderHistory();},
+ onReaction:(id,mid,reactions)=>{if(adapter!==a||id!==current)return;const m=history.find(x=>x.id===mid);if(m){liveRevision++;m.reactions=reactions;reactionUI.notify(mid,reactions);renderHistory();}},
  onPoll:(id,mid,pollId)=>{if(adapter===a&&current&&(!id||String(current)===String(id))&&history.some(m=>m.poll?.id===pollId&&(!mid||m.id===mid)))scheduleReconcile('all');},
  onDraft:id=>{if(adapter===a)draftSync.remoteChanged(id);},
  onReconcile:kind=>{if(adapter===a){scheduleReconcile(kind);if(current&&kind==='all')draftSync.remoteChanged(current);}}
@@ -1996,7 +2047,7 @@ function resetClientUi(){
  pendingSends.clear();renderPendingSend();
  if($('chatSearchDialog').open)chatSearchUI.close();
  clearTyping();clearTimeout(reconcileTimer);reconcileKind=null;queuedRead=null;liveRevision++;
- settingsUi.close({returnFocus:false});sponsorReport.close();videoPlayer.close();forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;clearSponsors();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
+ reactionUI.close();settingsUi.close({returnFocus:false});sponsorReport.close();videoPlayer.close();forumUI.close();clearTimeout(forumFocusTimer);stopVoicePlayback();cancelVoiceCapture();callUi.detach();setVoiceCallActive(false);unsubscribe?.();unsubscribe=null;forwardState=null;clearSponsors();sounds.stop();browserNotifications.dismiss();localeGeneration++;adapter=null;activeRememberApp=null;$('rememberSession').checked=false;$('rememberSessionWrap').hidden=true;setLocale(getLocale());applyStaticLocale();$('langPackStatus').textContent=t('本機語言包');clearTimeout(readTimer);clearTimeout(incomingTimer);clearTimeout(filterTimer);incomingCount=0;lastRead.clear();pendingReads.clear();drafts.clear();resetFolderScan();chatFolder=0;customFolders=[];chatRefreshGeneration++;renderFolderOptions();dialogs=[];history=[];entryUnreadSnapshot=null;unreadDivider=null;earlierDivider=null;deletedCurrentIds.clear();setHistoryWindow();current=selectedChat=selectedMessage=null;currentDetails=null;setPane('chats');generation++;$('history').replaceChildren();$('chatList').replaceChildren();$('sponsors').replaceChildren();$('conversationControls').hidden=true;$('conversationTitle').textContent=t('請選擇聊天');resetComposerState();clearAttachments();$('filter').value='';restoreLogin();updateUploadLimit();$('app').hidden=true;$('account').textContent='';$('welcome').hidden=false;renderSettingsAccount();renderSettingsFolders();
 }
 async function forgetRemembered(){
  // Another tab may own the shared remembered database; do not erase it

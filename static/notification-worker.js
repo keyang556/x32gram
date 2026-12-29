@@ -14,12 +14,15 @@ async function videoPart(event,id){
  const range=/^bytes=(\d+)-(\d*)$/.exec(event.request.headers.get('Range')||'bytes=0-');
  if(!client||!range)return new Response(null,{status:client?416:404});
  const reply=await new Promise(resolve=>{
-  const {port1,port2}=new MessageChannel();port1.onmessage=e=>{port1.close();resolve(e.data);};
-  client.postMessage({type:'x32gram-video-part',id,start:Number(range[1]),end:range[2]?Number(range[2]):Infinity},[port2]);
+  const {port1,port2}=new MessageChannel();
+  const done=value=>{clearTimeout(timer);port1.close();resolve(value);};
+  const timer=setTimeout(()=>done(null),30000);
+  port1.onmessage=e=>done(e.data);
+  try{client.postMessage({type:'x32gram-video-part',id,start:Number(range[1]),end:range[2]?Number(range[2]):Infinity},[port2]);}catch{port2.close();done(null);}
  });
  if(!reply)return new Response(null,{status:503});
  const {start,size,mime,bytes}=reply;
- return new Response(bytes,{status:206,headers:{'Content-Type':mime,'Content-Length':String(bytes.length),'Content-Range':`bytes ${start}-${start+bytes.length-1}/${size}`,'Accept-Ranges':'bytes'}});
+ return new Response(bytes,{status:206,headers:{'Content-Type':mime,'Content-Length':String(bytes.length),'Content-Range':`bytes ${start}-${start+bytes.length-1}/${size}`,'Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
 }
 // A user clicking an existing generic notification can bring x32gram forward.
 self.addEventListener('notificationclick',event=>{

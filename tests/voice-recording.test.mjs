@@ -34,6 +34,8 @@ function fixture(){
   static isTypeSupported(t){return t==='audio/webm;codecs=opus'}
   constructor(stream,opts){constructed++;this.mimeType=opts.mimeType;this.state='inactive';}
   start(){this.state='recording'}
+  pause(){this.state='paused'}
+  resume(){this.state='recording'}
   stop(){this.state='inactive';queueMicrotask(()=>{this.ondataavailable?.({data:new Blob([webm],{type:this.mimeType})});this.onstop?.()})}
  }
  return {Recorder,stream,mediaDevices:{async getUserMedia(opts){requests++;assert.equal(opts.video,false);return stream}},get stopped(){return stopped},get requests(){return requests},get constructed(){return constructed},endTrack(){trackEnded?.()}};
@@ -81,4 +83,28 @@ test('Voice controls and status use all six locales; Telegram adapter sends a vo
  const adapter=await readFile(new URL('../src/telegram.js',import.meta.url),'utf8');
  assert.match(adapter,/mimeType:'audio\/ogg',forceFile:false/); // explicit raw voice-media send, not generic forced document
  assert.match(adapter,/DocumentAttributeAudio\(\{duration:prepared.duration,voice:true\}\)/);
+});
+
+test('Pause/resume preserves captured data, excludes paused time and can stop while paused',async()=>{
+ const f=fixture(),states=[];let now=0;
+ const recorder=createVoiceRecorder({MediaRecorderClass:f.Recorder,mediaDevices:f.mediaDevices,secureContext:true,clock:()=>now,prepare:async blob=>{assert.ok(blob.size);assert.equal(f.stopped,1);return {blob,duration:5}},onState:state=>states.push(state.phase)});
+ await recorder.start();assert.equal(recorder.canPause(),true);
+ now=2000;assert.equal(recorder.togglePause(),true);assert.equal(recorder.getPhase(),'paused');assert.equal(recorder.elapsed(),2);assert.equal(f.stopped,0);
+ now+=30000;assert.equal(recorder.elapsed(),2);assert.equal(recorder.togglePause(),true);assert.equal(recorder.getPhase(),'recording');
+ now+=3000;assert.equal(recorder.elapsed(),5);assert.equal(recorder.togglePause(),true);
+ const task=recorder.stop();assert.equal(f.stopped,1);assert.equal(recorder.getPhase(),'processing');
+ assert.equal((await task).duration,5);assert.deepEqual(states,['requesting','recording','paused','recording','paused','processing','ready']);
+ recorder.cancel();
+});
+test('Paused recording can cancel or react to microphone removal without preparing or sending',async()=>{
+ for(const action of ['cancel','disconnect']){
+  const f=fixture();let prepared=0;const recorder=createVoiceRecorder({MediaRecorderClass:f.Recorder,mediaDevices:f.mediaDevices,secureContext:true,prepare:()=>{prepared++;}});
+  await recorder.start();recorder.togglePause();if(action==='cancel')recorder.cancel();else f.endTrack();
+  await Promise.resolve();assert.equal(recorder.getPhase(),'idle');assert.equal(f.stopped,1);assert.equal(prepared,0);
+ }
+});
+test('Pause controls are absent when the browser recorder cannot pause',async()=>{
+ const f=fixture();f.Recorder.prototype.pause=undefined;
+ const recorder=createVoiceRecorder({MediaRecorderClass:f.Recorder,mediaDevices:f.mediaDevices,secureContext:true});
+ await recorder.start();assert.equal(recorder.canPause(),false);assert.equal(recorder.togglePause(),false);recorder.cancel();
 });

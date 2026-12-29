@@ -5,11 +5,32 @@ export function createVoiceRecorder({
  secureContext=globalThis.isSecureContext,prepare=prepareVoiceNote,onState=()=>{},
  clock=()=>performance.now(),beforeRecording,allowed=()=>true,maxSeconds=VOICE_MAX_SECONDS,maxBytes=VOICE_MAX_BYTES
 }={}){
- let phase='idle',stream=null,recorder=null,token=0,prepared=null,startedAt=0,chunks=[],bytes=0,timer=null,convertAbort=null,resolveStopped=null,stopped=null;
+ let phase='idle',stream=null,recorder=null,token=0,prepared=null,startedAt=0,recordedMs=0,chunks=[],bytes=0,timer=null,convertAbort=null,resolveStopped=null,stopped=null;
  const mime=()=>voiceMimeType(MediaRecorderClass);
  const supported=()=>secureContext!==false&&typeof mediaDevices?.getUserMedia==='function'&&!!mime();
  const getPhase=()=>phase,getPrepared=()=>prepared;
- const elapsed=()=>phase==='recording'?Math.max(0,Math.min(maxSeconds,Math.floor((clock()-startedAt)/1000))):prepared?.duration||0;
+ const captureActive=()=>phase==='recording'||phase==='paused';
+ const activeMs=()=>recordedMs+(phase==='recording'?Math.max(0,clock()-startedAt):0);
+ const elapsed=()=>captureActive()?Math.max(0,Math.min(maxSeconds,Math.floor(activeMs()/1000))):prepared?.duration||0;
+ const canPause=()=>!!recorder&&typeof recorder.pause==='function'&&typeof recorder.resume==='function';
+ function armTimer(){
+  clearTimeout(timer);const stamp=token;
+  timer=setTimeout(()=>{if(stamp===token&&phase==='recording')stop()},Math.max(0,maxSeconds*1000-activeMs()));
+ }
+ function togglePause(){
+  if(!captureActive()||!canPause())return false;
+  if(!allowed()){cancel();return false;}
+  try{
+   if(phase==='recording'){
+    recordedMs=activeMs();clearTimeout(timer);timer=null;
+    recorder.pause();emit('paused');
+   }else{
+    if(recordedMs>=maxSeconds*1000){void stop();return false;}
+    recorder.resume();startedAt=clock();emit('recording');armTimer();
+   }
+   return true;
+  }catch{cancel('VOICE_RECORD_FAILED');return false;}
+ }
  const emit=(next,error=null)=>{phase=next;onState({phase:next,error,prepared})};
  function release(){
   clearTimeout(timer);timer=null;const old=recorder;recorder=null;
@@ -21,7 +42,7 @@ export function createVoiceRecorder({
   resolveStopped?.(null);resolveStopped=null;stopped=null;emit('idle',error);
  }
  function stop(){
-  if(phase!=='recording'||!recorder)return Promise.resolve(null);
+  if(!captureActive()||!recorder)return Promise.resolve(null);
   const task=stopped;
   clearTimeout(timer);timer=null;emit('processing');
   try{recorder.stop()}catch{cancel('VOICE_RECORD_FAILED');return task}
@@ -38,7 +59,7 @@ export function createVoiceRecorder({
   try{obtained=await mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false})}
   catch{if(stamp===token)cancel('VOICE_MIC_DENIED');return false}
   if(stamp!==token||!allowed()){stopTracks(obtained);if(stamp===token)cancel();return false}
-  stream=obtained;chunks=[];bytes=0;prepared=null;
+  stream=obtained;chunks=[];bytes=0;prepared=null;recordedMs=0;
   // Await the optional pre-capture cue before MediaRecorder captures audio.
   if(beforeRecording){try{await beforeRecording()}catch{}if(stamp!==token||!allowed()){stopTracks(obtained);if(stamp===token)cancel();return false;}}
   try{
@@ -58,11 +79,11 @@ export function createVoiceRecorder({
      prepared=result;convertAbort=null;emit('ready');resolveStopped?.(result);resolveStopped=null;
     }catch{if(stamp===token)cancel(raw.size?'VOICE_FORMAT_FAILED':'VOICE_EMPTY')}
    };
-   for(const track of obtained.getAudioTracks?.()||[])track.addEventListener?.('ended',()=>{if(stamp===token&&phase==='recording')cancel('VOICE_MIC_ENDED')},{once:true});
+   for(const track of obtained.getAudioTracks?.()||[])track.addEventListener?.('ended',()=>{if(stamp===token&&captureActive())cancel('VOICE_MIC_ENDED')},{once:true});
    r.start(1000);startedAt=clock();emit('recording');
-   timer=setTimeout(()=>{if(stamp===token&&phase==='recording')stop()},maxSeconds*1000);
+   armTimer();
    return true;
   }catch{cancel('VOICE_RECORD_FAILED');return false}
  }
- return {supported,start,stop,cancel,getPhase,getPrepared,elapsed};
+ return {supported,start,stop,cancel,canPause,togglePause,getPhase,getPrepared,elapsed};
 }

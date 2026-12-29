@@ -43,3 +43,15 @@ test('Voice shortcut help and unavailable text are translated into all app langu
  for(const {code} of LANGUAGES){setLocale(code);for(const k of ['Ctrl+R 開始錄音，再按一次傳送；Ctrl+D 取消錄音。也可使用按鈕停止後試聽。瀏覽器可能攔截快捷鍵。','Ctrl+R 開始錄音，再按一次直接傳送；Ctrl+D 取消。也可停止後試聽，再按傳送。每則最長 10 分鐘。離線示範不會上傳。','目前無法開始錄音，請檢查輸入框與錄音按鈕。'])if(code!=='zh-Hant')assert.notEqual(t(k),k);}
  setLocale('zh-Hant');
 });
+
+test('Ctrl+P is reserved only for an existing supported recording; paused Ctrl+R sends explicitly',()=>{
+ assert.equal(command('p','idle',{}, {canPause:true}),null);
+ assert.equal(command('p','recording'),null);
+ assert.equal(command('p','recording',{}, {canPause:true}),'togglePause');
+ assert.equal(command('p','paused',{}, {canPause:true}),'togglePause');
+ assert.equal(command('p','paused',{repeat:true}, {canPause:true}),'block');
+ assert.equal(command('p','recording',{}, {canPause:true,inModal:true}),null);
+ assert.equal(command('r','paused'),'stopAndSend');
+ assert.equal(command('d','paused'),'cancel');
+ assert.equal(command(' ', 'paused',{ctrlKey:false}, {canPause:true}),null);
+});

@@ -53,7 +53,7 @@ export function createLocalLock({$,t,crypto,storage,scope}){
   delete document.documentElement.dataset.x32LockActive;
   for(const [el,wasInert] of covered){el.inert=wasInert;el.removeAttribute('data-local-locked');}covered.clear();
   dialog.close();pin.value='';note(error,'');
-  if(opener?.isConnected&&opener!==document.body)opener.focus();else $('settingsBtn').focus();opener=null;
+  if(opener?.isConnected&&opener!==document.body&&!opener.closest('[hidden]'))opener.focus();else $('settingsBtn').focus();opener=null;
  }
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!locked||pending||!record)return;
