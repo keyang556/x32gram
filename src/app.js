@@ -58,7 +58,7 @@ import {createSoundPlayer,normalizeSoundSettings,soundPreset,soundChoiceIds,soun
 import {createBrowserNotifications,isPageBackground,eligibleIncomingNotification} from './browser-notifications.mjs';
 import {MOBILE_MEDIA_QUERY,resolveLayout,createLongPress,canDownload,canJumpToOriginal} from './mobile-navigation.mjs';
 import {requiresSavePicker,sanitizeFilename} from './file-transfers.mjs';
-import {createVoiceRecorder} from './voice-recorder.mjs';
+import {createVoiceRecorder,isRecordingCapturePhase} from './voice-recorder.mjs';
 import {voiceShortcut,stopAndSendVoice} from './voice-shortcuts.mjs';
 const $=id=>document.getElementById(id);
 const deploymentConfig=window.__X32GRAM_APP_CONFIG__||null;
@@ -564,7 +564,7 @@ $('removeAttachment').addEventListener('click',()=>{if(busy)return;clearAttachme
 
 const callUi=createCallUI({$,t,getLocale,getChat:currentChat,dialogName,sounds,readPreference,writePreference,
  onPhase:phase=>{if(!['idle','ended','error'].includes(phase)){videoPlayer.close();stopVoicePlayback();}setVoiceCallActive(['dialing','ringing','connecting','active'].includes(phase));refreshVoiceControls();},
- shouldRing:()=>!['recording','requesting'].includes(voiceRecorder.getPhase()),
+ shouldRing:()=>!['recording','paused','requesting'].includes(voiceRecorder.getPhase()),
  notifyIncoming:(stillIncoming,video)=>{
   if(!localLock.isLocked()&&isPageBackground())browserNotifications.show({body:t(video?'收到 Telegram 視訊來電。':'收到 Telegram 語音來電。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&isPageBackground()&&stillIncoming()});
  },onError:()=>say('通話失敗。請檢查麥克風、網路或對方的 Telegram 版本。')
@@ -1320,7 +1320,7 @@ function canUseVoice(){return !!(adapter?.sendVoice&&current&&!busy&&!pendingSen
 function canStartVoice(){return canUseVoice()&&voiceRecorder.getPhase()==='idle'&&!selectionRejected&&!selectedAttachments.length&&!$('messageText').value.trim();}
 const voiceCaptureActive=()=>voiceRecorder.getPhase()!=='idle'||voiceSending;
 function voiceOwnerValid(){return !!voiceOwner&&voiceOwner.adapter===adapter&&voiceOwner.id===current&&voiceOwner.generation===generation;}
-const voiceRecorder=createVoiceRecorder({allowed:()=>canUseVoice()&&voiceOwnerValid(),onState:voiceStateChanged,beforeRecording:()=>sounds.play('voice_start',{wait:true})});
+const voiceRecorder=createVoiceRecorder({allowed:()=>canUseVoice()&&voiceOwnerValid(),onState:voiceStateChanged,beforeRecording:()=>sounds.play('voice_start',{wait:true}),beforeResume:()=>sounds.stop()});
 function writeVoiceStatus(key){voiceStatusKey=key;const text=t(key);if($('voiceStatus').textContent!==text)$('voiceStatus').textContent=text;}
 function showVoiceElapsed(){
  const seconds=voiceRecorder.elapsed(),time=String(Math.floor(seconds/60))+':'+String(seconds%60).padStart(2,'0');
@@ -2012,8 +2012,8 @@ async function begin(a){if(!a.demo&&(pageFrozen||!tabOwnership.isOwned()))throw 
  if(!localLock.isLocked()&&eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})){
   browserNotifications.show({body:t('收到新的 Telegram 訊息。'),lang:getLocale(),stillEligible:()=>!localLock.isLocked()&&eligibleIncomingNotification({isNew,connected:adapter===a&&!a.demo,background:isPageBackground(),message:m,dialog:d})});
  }
- if(id===current){if(!m.out&&typingChat===id)clearTyping();const prior=history.find(x=>x.id===m.id);if(!prior?.edited||m.edited)merge([m]);renderHistory();if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d?.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:visible}));}}
- else if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d.muted&&!['recording','requesting'].includes(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:false}));}
+ if(id===current){if(!m.out&&typingChat===id)clearTyping();const prior=history.find(x=>x.id===m.id);if(!prior?.edited||m.edited)merge([m]);renderHistory();if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d?.muted&&!isRecordingCapturePhase(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:visible}));}}
+ else if(isNew&&!m.out){announceIncoming();if(!m.silent&&!d.muted&&!isRecordingCapturePhase(voiceRecorder.getPhase()))sounds.play(incomingSoundEvent(soundSettings,{type:d.type,reply:!!m.replyTo,foreground:false}));}
  },(id,patch)=>{
  if(adapter!==a)return;liveRevision++;
  const d=dialogs.find(x=>x.id===id)||folderScan?.rows.get(id)||(current===id?currentChat():null);

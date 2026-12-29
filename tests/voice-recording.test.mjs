@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createVoiceRecorder} from '../src/voice-recorder.mjs';
+import {createVoiceRecorder,isRecordingCapturePhase} from '../src/voice-recorder.mjs';
 import {prepareVoiceNote,inspectOggOpus,voiceMimeType} from '../src/voice-format.mjs';
 import {LANGUAGES,setLocale,t} from '../src/i18n.mjs';
 import {demoAdapter} from '../src/demo.js';
+import {createSoundPlayer} from '../src/sounds.mjs';
 // 1.2 s digital silence encoded by FFmpeg (anullsrc, mono 48 kHz Opus).
 // No actual microphone capture or user recording is used in these tests.
 const ogg=Buffer.from('T2dnUwACAAAAAAAAAADokIMtAAAAAKLsFx8BE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAOiQgy0BAAAAA4jn8AE9T3B1c1RhZ3MMAAAATGF2ZjYxLjcuMTAzAQAAAB0AAABlbmNvZGVyPUxhdmM2MS4xOS4xMDEgbGlib3B1c09nZ1MAAIC7AAAAAAAA6JCDLQIAAABQMZ0pMgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD+P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/++P/+T2dnUwAEOOIAAAAAAADokIMtAwAAAKgc3ZkLAwMDAwMDAwMDAwP4//74//74//74//74//74//74//74//74//74//74//4=','base64');
@@ -107,4 +108,27 @@ test('Pause controls are absent when the browser recorder cannot pause',async()=
  const f=fixture();f.Recorder.prototype.pause=undefined;
  const recorder=createVoiceRecorder({MediaRecorderClass:f.Recorder,mediaDevices:f.mediaDevices,secureContext:true});
  await recorder.start();assert.equal(recorder.canPause(),false);assert.equal(recorder.togglePause(),false);recorder.cancel();
+});
+
+test('Ordinary message cues are suppressed through permission, capture, and pauses',async()=>{
+ for(const phase of ['requesting','recording','paused'])assert.equal(isRecordingCapturePhase(phase),true,phase);
+ for(const phase of ['idle','processing','ready'])assert.equal(isRecordingCapturePhase(phase),false,phase);
+ const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
+ // New messages both in and outside the current conversation use the guard.
+ assert.equal([...app.matchAll(/!isRecordingCapturePhase\(voiceRecorder.getPhase\(\)\)\)sounds.play\(incomingSoundEvent/g)].length,2);
+ assert.match(app,/beforeResume:\(\)=>sounds.stop\(\)/);
+ assert.match(app,/shouldRing:\(\)=>!\['recording','paused','requesting'\].includes/);
+});
+test('The shared resume action silences the actual sound controller before resuming MediaRecorder',async()=>{
+ const f=fixture(),events=[];let activeCue,now=0;
+ class Cue{constructor(){activeCue=this;this.paused=true;}async play(){this.paused=false;}pause(){this.paused=true;events.push('silence');}}
+ const sound=createSoundPlayer({AudioClass:Cue,clock:()=>now});
+ // A cue from another app control could still be active during the pause.
+ f.Recorder.prototype.resume=function(){assert.equal(activeCue.paused,true);events.push('resume');this.state='recording';};
+ const voice=createVoiceRecorder({MediaRecorderClass:f.Recorder,mediaDevices:f.mediaDevices,secureContext:true,beforeResume:()=>sound.stop()});
+ await voice.start();voice.togglePause();assert.deepEqual(events,[]);
+ assert.equal(await sound.play('received'),true);assert.equal(activeCue.paused,false);
+ assert.equal(voice.togglePause(),true);assert.deepEqual(events,['silence','resume']);
+ voice.togglePause();now=1000;assert.equal(await sound.play('notification'),true);assert.equal(voice.togglePause(),true);
+ assert.deepEqual(events,['silence','resume','silence','resume']);voice.cancel();
 });
