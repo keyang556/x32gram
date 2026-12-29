@@ -40,14 +40,27 @@ export function iceConfiguration(call){
  if(!iceServers.length&&!p2p)throw Error('CALL_CONNECTIONS_INVALID');
  return {iceServers,iceTransportPolicy:p2p?'all':'relay'};
 }
-function signalingOptions(call){
- if(!call.customParameters)return {shouldUseSctp:true};
- const json=call.customParameters.data;
- if(typeof json!=='string'||json.length>16384)throw Error('CALL_PARAMETERS_INVALID');
- const parsed=JSON.parse(json);
+// Web A merges phone.getCallConfig with per-call customParameters;
+// only validated, needed signaling fields cross this boundary. The per-call
+// false flag is meaningful and must override a global true flag.
+function parseCallConfig(data,maxBytes){
+ if(typeof data!=='string'||data.length>maxBytes)throw Error('CALL_PARAMETERS_INVALID');
+ const parsed=JSON.parse(data);
  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('CALL_PARAMETERS_INVALID');
+ return parsed;
+}
+export function signalingOptions(call,globalConfig){
+ let global={};
+ try{if(globalConfig instanceof Api.DataJSON)global=parseCallConfig(globalConfig.data,256*1024);}catch{} // optional server default
+ const custom=call.customParameters?parseCallConfig(call.customParameters.data,16384):{};
+ const boolean=value=>typeof value==='boolean'?value:undefined;
  const timeout=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined;
- return {shouldUseSctp:parsed.network_signaling_nosctp!==true,sctpTimeouts:{initMs:timeout(parsed.network_sctp_t1_init_ms),cookieMs:timeout(parsed.network_sctp_t1_cookie_ms),maxBackoffMs:timeout(parsed.network_sctp_max_backoff_ms)}};
+ const option=(key,validate)=>validate(custom[key])??validate(global[key]);
+ return {shouldUseSctp:option('network_signaling_nosctp',boolean)!==true,sctpTimeouts:{
+  initMs:option('network_sctp_t1_init_ms',timeout),
+  cookieMs:option('network_sctp_t1_cookie_ms',timeout),
+  maxBackoffMs:option('network_sctp_max_backoff_ms',timeout)
+ }};
 }
 function validateIdentity(s,c,selfId){
  if(!c||!isLong(c.id)||!isLong(c.accessHash))return false;
@@ -70,13 +83,13 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  function snapshot(s,phase,patch={}){
   if(!matches(s))return;
   s.phase=phase;
-  emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,videoCall:s.videoCall,camera:s.camera,cameraLive:s.cameraLive,cameraError:s.cameraError,ownVideo:s.ownVideo,remoteCamera:s.remoteCamera,remoteVideo:s.remoteVideo,error:undefined,endReason:undefined,...patch});
+  emit({phase,peerId:s.peerId,peerName:s.peerName,muted:s.muted,emojiIndices:s.emojiIndices,remoteStream:s.remoteStream,audioFlow:s.audioFlow,transportStage:s.transportStage,remoteMuted:s.remoteMuted,videoCall:s.videoCall,camera:s.camera,cameraLive:s.cameraLive,cameraError:s.cameraError,ownVideo:s.ownVideo,remoteCamera:s.remoteCamera,remoteVideo:s.remoteVideo,error:undefined,endReason:undefined,...patch});
  }
  function newSession(peerId,peerName,outgoing,videoCall){
   const s={peerId:String(peerId),peerName:String(peerName||peerId),outgoing,videoCall,camera:false,cameraLive:false,cameraError:false,cameraRequest:0,cameraPending:0,remoteCamera:false,phase:'idle',muted:false,closed:false,pendingUpdates:[],pendingSignals:[],signalBytes:0,queuedPackets:0,updateChain:Promise.resolve(),signalChain:Promise.resolve(),packetChain:Promise.resolve()};
   current=s;return s;
  }
- function timeout(s,ms){s.cancelTimer?.();s.cancelTimer=setTimer(()=>{if(matches(s))void finish(s,'error','CALL_TIMEOUT','disconnect');},ms);}
+ function timeout(s,ms){s.cancelTimer?.();s.cancelTimer=setTimer(()=>{if(matches(s))void finish(s,'error',s.transportStage==='ice'?'CALL_ICE_FAILED':s.transportStage==='dtls'?'CALL_DTLS_FAILED':'CALL_TIMEOUT','disconnect');},ms);}
  const callPeer=s=>new Api.InputPhoneCall({id:helpers.returnBigInt(s.callId),accessHash:helpers.returnBigInt(s.accessHash)});
  function bind(s,c){
   if(!validateIdentity(s,c,selfId))throw Error('CALL_IDENTITY_INVALID');
@@ -84,28 +97,31 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
  }
  async function discard(s,why){
   if(s.callId===undefined)return;
-  const duration=s.connectedAt?Math.min(0x7fffffff,Math.max(0,Math.floor((now()-s.connectedAt)/1000))):0;
+  const duration=s.connectedAt!==undefined?Math.min(0x7fffffff,Math.max(0,Math.floor((now()-s.connectedAt)/1000))):0;
   const req=new Api.phone.DiscardCall({video:s.videoCall,peer:callPeer(s),duration,reason:reason(why),connectionId:helpers.returnBigInt(0)});
   // Fail closed without keeping the microphone alive waiting for a remote acknowledgment.
   let cancel;try{await Promise.race([client.invoke(req).catch(()=>{}),new Promise(resolve=>{cancel=setTimer(resolve,3000)})]);}finally{cancel?.();}
  }
  function localClose(s){
   if(s.closed)return;
-  s.closed=true;rememberClosed(s.callId);s.cancelTimer?.();s.handshake?.destroy();s.handshake=undefined;
-  s.signaling?.destroy();s.signaling=undefined;s.media?.destroy();s.media=undefined;
+  s.closed=true;rememberClosed(s.callId);s.cancelTimer?.();s.cancelCallConfig?.();s.cancelCallConfig=undefined;s.handshake?.destroy();s.handshake=undefined;
+  try{s.signaling?.destroy()}catch{}s.signaling=undefined;try{s.media?.destroy()}catch{}s.media=undefined;
   stopStream(s.mic);s.mic=undefined;stopStream(s.remoteStream);s.remoteStream=undefined;s.ownVideo=undefined;s.remoteVideo=undefined;
   s.pendingUpdates=[];s.pendingSignals=[];s.signalBytes=0;s.emojiIndices=undefined;s.commitment?.fill(0);s.commitment=undefined;
  }
  async function finish(s,phase='ended',error,why,endReason){
   if(s.closed)return;
   localClose(s);
-  if(current===s){current=null;emit({phase,peerId:s.peerId,peerName:s.peerName,muted:false,emojiIndices:undefined,remoteStream:undefined,camera:false,cameraLive:false,cameraError:false,ownVideo:undefined,remoteCamera:false,remoteVideo:undefined,error,endReason});}
+  if(current===s){current=null;emit({phase,peerId:s.peerId,peerName:s.peerName,muted:false,emojiIndices:undefined,remoteStream:undefined,audioFlow:undefined,transportStage:undefined,remoteMuted:undefined,camera:false,cameraLive:false,cameraError:false,ownVideo:undefined,remoteCamera:false,remoteVideo:undefined,error,endReason});}
   if(why)await discard(s,why);
  }
  function fail(s,error='CALL_FAILED'){if(matches(s))void finish(s,'error',error,'disconnect');}
  function validDialog(id){
   const d=getDialog(String(id));
   return d?.inputUser&&d.userId&&d.allowed!==false&&!same(d.userId,selfId)?d:undefined;
+ }
+ function watchMicrophone(s,track){
+  track.addEventListener('ended',()=>{if(s.track===track)fail(s,'MICROPHONE_UNAVAILABLE');},{once:true});
  }
  async function acquire(s){
   let mic;
@@ -117,13 +133,13 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
   // A capture implementation must never silently include camera or screen tracks.
   for(const t of mic.getTracks())if(t!==tracks[0])t.stop();
   s.mic=mic;s.track=tracks[0];s.track.enabled=!s.muted;
-  s.track.addEventListener('ended',()=>fail(s,'MICROPHONE_UNAVAILABLE'),{once:true});
+  watchMicrophone(s,s.track);
   return true;
  }
  // The camera opens only once the call is connected. The newest request wins,
  // and a camera that cannot be used never ends the call.
  async function applyCamera(s){
-  if(!matches(s)||!s.connectedAt||!s.media)return;
+  if(!matches(s)||s.connectedAt===undefined||!s.media)return;
   const request=++s.cameraRequest,media=s.media;s.cameraPending++;
   try{await media.setVideoSource(s.camera?'camera':'none');}
   catch{
@@ -157,20 +173,32 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
    if(matches(s))for(const message of messages)s.media.receiveMessage(message);
   }).catch(()=>fail(s)).finally(()=>{s.inboundQueued--;s.inboundBytes-=packet.length;});
  }
+ async function fetchGlobalConfig(s){
+  let cancelTimer,cancel;
+  try{
+   return await Promise.race([
+    Promise.resolve().then(()=>matches(s)?client.invoke(new Api.phone.GetCallConfig()):undefined).catch(()=>undefined),
+    new Promise(resolve=>{cancel=()=>resolve(undefined);s.cancelCallConfig=cancel;cancelTimer=setTimer(cancel,3000);})
+   ]);
+  }finally{cancelTimer?.();if(s.cancelCallConfig===cancel)s.cancelCallConfig=undefined;}
+ }
  async function startEngine(s,c,verified){
   try{
    if(!matches(s))return;
    if(!(c instanceof Api.PhoneCall)||!validateIdentity(s,c,selfId)||!selectedProtocol(c.protocol)||!s.track||s.track.readyState!=='live')throw Error('CALL_PROTOCOL_INVALID');
-   const config=iceConfiguration(c),options=signalingOptions(c);
+   const config=iceConfiguration(c),globalConfig=await fetchGlobalConfig(s);
+   if(!matches(s))return;
+   const options=signalingOptions(c,globalConfig);
    s.emojiIndices=verificationEmojiIndices(verified.emojiHash);s.handshake?.destroy();s.handshake=undefined;
    s.signaling=signalingFactory({key:verified.key,isOutgoing:s.outgoing,...options,setTimer,onPacket:packet=>enqueuePacket(s,packet)});
    s.media=mediaFactory({isOutgoing:s.outgoing,isVideo:false,audioTrack:s.track,...config,setTimer,
     onMessage:message=>{if(matches(s))s.signaling.send(message).catch(()=>fail(s));},
     onStateChange:mediaState=>{
      if(!matches(s))return;
-     if(mediaState.connection==='failed'){fail(s);return;}
+     s.transportStage=mediaState.transportStage;
+     if(mediaState.connection==='failed'){fail(s,s.transportStage==='ice'?'CALL_ICE_FAILED':s.transportStage==='dtls'?'CALL_DTLS_FAILED':'CALL_MEDIA_TRANSPORT_FAILED');return;}
      const streams=s.media?.getStreams(),remote=mediaState.remote,cameraLive=mediaState.local?.videoSource==='camera';
-     s.remoteStream=streams?.remoteAudio;
+     s.remoteStream=streams?.remoteAudio;s.audioFlow=mediaState.audioFlow;s.remoteMuted=remote?.isMuted;
      s.remoteCamera=remote?.videoState==='active'||remote?.screencastState==='active';
      s.remoteVideo=s.remoteCamera?streams?.remoteVideo:undefined;
      // Unplugged or its permission withdrawn, not switched off here: while a
@@ -179,14 +207,14 @@ export function createCallController({client,selfId,getDialog,getIncomingName=()
      s.cameraLive=cameraLive;s.ownVideo=cameraLive?streams?.ownVideo:undefined;
      // The locally requested state is authoritative; report upstream muted state only once mic is absent.
      if(s.track?.readyState==='ended')s.muted=true;
-     if(mediaState.connection==='connected'&&s.remoteStream?.getAudioTracks?.().some(track=>track.readyState==='live')){
-      const first=!s.connectedAt;if(first)s.connectedAt=now();
+     if(mediaState.connection==='connected'&&mediaState.transportConnected===true&&s.remoteStream?.getAudioTracks?.().some(track=>track.readyState==='live')){
+      const first=s.connectedAt===undefined;if(first)s.connectedAt=now();
       s.cancelTimer?.();s.cancelTimer=undefined;
       snapshot(s,'active');
       if(first&&s.camera)void applyCamera(s);
      }else{
       if(s.phase==='active')timeout(s,CONNECT_TIMEOUT);
-      snapshot(s,'connecting');
+      snapshot(s,s.connectedAt!==undefined?'reconnecting':'connecting');
      }
     }});
    verified.key.fill(0);verified.emojiHash.fill(0);

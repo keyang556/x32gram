@@ -8,6 +8,7 @@ type HostCallbacks = {
   onCandidate: (sdpString: string) => void;
   onIceStateChange: (state: RTCIceConnectionState) => void;
   onDtlsFailure: NoneToVoidFunction;
+  onTransportChange: NoneToVoidFunction;
   onTrack: (track: MediaStreamTrack) => void;
   onDataChannelOpen: NoneToVoidFunction;
   onDataChannelMessage: (text: string) => void;
@@ -194,6 +195,7 @@ export class PeerConnectionHost {
   // An ICE restart finds a new path, but a failed DTLS handshake is final, and ICE stays connected through it.
   // Firefox also reports a failed DTLS transport when it is ICE that has failed.
   private handleConnectionStateChange = () => {
+    this.callbacks.onTransportChange();
     const { iceConnectionState } = this.connection;
     if (iceConnectionState !== 'connected' && iceConnectionState !== 'completed') return;
 
