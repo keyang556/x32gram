@@ -60,10 +60,10 @@ export async function connectTelegram(credentials,ask,onAuthError,{shouldLoadSpo
     await authorizeSession(client,!!session,{phoneNumber:()=>phone,phoneCode:(_viaApp,info)=>ask('Telegram 登入驗證碼（由 Telegram 傳送）','text'),password:()=>ask('Telegram 兩步驟驗證密碼','password'),emailAddress:()=>ask('Telegram 要求的登入電子郵件','email'),emailVerification:()=>ask('電子郵件驗證碼','text'),onError:e=>{onAuthError(e);return true}});
     const me=await client.getMe();
     if(!me?.id)throw Error('SESSION_NOT_AUTHORIZED');
-    return await connectedAdapter(client,me,{shouldLoadSponsors});
+    return await connectedAdapter(client,me,{shouldLoadSponsors,apiId,apiHash});
   } catch(e) {try{await client.disconnect();}catch{throw Error('TAB_SESSION_DISCONNECT_FAILED');}throw e;}
 }
-async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
+async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true,apiId,apiHash}={}){
   const uploadLimit=accountUploadBytes(await client._getAppConfig(),!!me?.premium);
   const selfId=String(await client.getPeerId(me));
   const map=new Map(),folderInputPeers=new Map();
@@ -143,6 +143,7 @@ async function connectedAdapter(client,me,{shouldLoadSponsors=()=>true}={}){
   const videoParts=createVideoParts({client,Api,peer,allowed:id=>!!map.get(String(id))&&!map.get(String(id)).entity?.noforwards});
   const sponsoredAccount=createSponsoredAccountAdapter({client,Api,selfId:me.id});
   return {demo:false,account:name(me),uploadLimit,calls,...settingsSync,
+   secretContext:()=>({accountId:Number(me.id),apiId,apiHash}),
    ...sponsored,...videoParts,...sponsoredAccount,
    setSponsoredSetting:async enabled=>{try{return await sponsoredAccount.setSponsoredSetting(enabled);}finally{clearSponsors();}},
    ...createForumAdapter({client,Api,peer,peerId:x=>utils.getPeerId(x),getDialog:id=>map.get(id),normalize,getDialogSnapshot}),
