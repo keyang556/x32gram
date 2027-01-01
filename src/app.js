@@ -1,3 +1,5 @@
+import {createSecretUI} from './secret-chat/ui.mjs';
+import {eligibleSecretTarget} from './secret-chat/engine.mjs';
 import {DEFAULT_SPONSOR_DISPLAY,normalizeSponsorDisplay,shouldLoadSponsors,sponsorsInMessageNavigation} from './sponsor-display.mjs';
 import {createSponsoredSettingsUI} from './sponsored-settings.mjs';
 import {sponsorLink} from './sponsor-link.mjs';
@@ -1839,6 +1841,12 @@ function patchChatMetadata(id,patch){
  for(const d of new Set([visible,cached,detail].filter(Boolean)))applyDialogPatch(d,patch);
  if(currentFolder()&&folderScan)renderCustomFolder(folderScan);else renderChats();
 }
+const secretFeature=__X32GRAM_EXPERIMENTAL_SECRET_CHATS__;
+const secretUI=createSecretUI({$,t,scope:sessionScope,getContext:()=>adapter?.demo?{demo:true}:tabOwnership.isOwned()?adapter?.secretContext?.():null,confirm:confirmAction,isLocked:()=>localLock.isLocked()});
+$('secretChatsBtn').hidden=!secretFeature;
+$('secretChatsBtn').addEventListener('click',()=>{if(secretFeature)secretUI.open(null,$('secretChatsBtn'))});
+window.addEventListener('pagehide',()=>secretUI.terminate());
+new MutationObserver(()=>{if($('localLockDialog').open&&secretUI.isOpen())void secretUI.close()}).observe($('localLockDialog'),{attributes:true,attributeFilter:['open']});
 const forumUI=createForumUI({$,t,getAdapter:()=>adapter,onSnapshot:rememberDialogSnapshot,isBusy:()=>busy});
 function showChatMenu(targetId=current,opener=document.activeElement,{fromList=false}={}){
  const d=dialogs.find(x=>x.id===targetId)||(targetId===current?currentChat():null),modal=$('chatMenuDialog');
@@ -1846,6 +1854,7 @@ function showChatMenu(targetId=current,opener=document.activeElement,{fromList=f
  const id=d.id,a=adapter,menu=$('chatMenuButtons');menu.replaceChildren();chatMenuOpener=opener;
  $('chatMenuTitle').textContent=t('聊天室選單：{name}',{name:dialogName(d)});
  const action=(label,fn)=>menu.append(button(label,async()=>{if(chatActionBusy)return;chatActionBusy=true;modal.close();try{await fn()}catch(e){fail(e)}finally{chatActionBusy=false;if(fromList&&!opener?.isConnected&&document.activeElement===document.body)focusChat();}}));
+ if(secretFeature&&eligibleSecretTarget(d))action('開始秘密聊天',()=>secretUI.open(d,opener));
  if(a.setMuted&&!d.isSelf)action(d.muted?'取消靜音聊天室':'靜音聊天室',async()=>{
   const next=!d.muted,patch=await a.setMuted(id,next);if(a!==adapter)return;patchChatMetadata(id,patch);say(next?'聊天室已靜音':'聊天室已取消靜音');
  });
@@ -2043,6 +2052,7 @@ function setLoginBusy(value){
  $('retryRemembered').disabled=value||blocked;
 }
 function resetClientUi(){
+ secretUI.terminate();
  draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  pendingSends.clear();renderPendingSend();
  if($('chatSearchDialog').open)chatSearchUI.close();
@@ -2164,7 +2174,7 @@ $('retryRemembered').addEventListener('click',()=>resumeRemembered(true));
 $('logout').addEventListener('click',async()=>{
  if(busy||!adapter)return;
  cancelVoiceCapture();const a=adapter;
- if((!a.demo||pendingSends.size)&&!await confirmAction('登出 Telegram？',pendingSends.size?'登出將捨棄本機待確認的傳送內容，不會撤回可能已送達的訊息。':'撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;
+ if((!a.demo||pendingSends.size)&&!await confirmAction('登出 Telegram？',pendingSends.size?'登出將捨棄本機待確認的傳送內容，不會撤回可能已送達的訊息。':secretFeature?'撤銷本頁的 Telegram 登入工作階段。秘密聊天使用獨立工作階段，請先在秘密聊天面板登出。':'撤銷本頁的 Telegram 登入工作階段。','確認登出'))return;
  busy=true;draftSync.configure(null,false);$('cloudDraftEnabled').checked=false;
  let localCleared=true,remoteCleared=true;
  try{

@@ -5,12 +5,14 @@
   "scripts": {
     "build": "node scripts/build.cjs",
     "test": "node --experimental-transform-types --test tests/*.test.mjs",
-    "audit:prepare": "npm run build && node scripts/prepare-a11y.cjs"
+    "audit:prepare": "npm run build && node scripts/prepare-a11y.cjs",
+    "build:secret": "node scripts/build-secret.cjs"
   },
   "keywords": [],
   "license": "GPL-3.0-only",
   "type": "module",
   "devDependencies": {
+    "@td-kmp/tdlib-wasm": "https://github.com/td-kmp/td-pack/releases/download/v1.8.71/tdlib-web.tgz",
     "axe-core": "^4.14.1",
     "webpack": "^5.114.2",
     "webpack-cli": "^7.3.3"
@@ -19,8 +21,8 @@
     "buffer": "6.0.3",
     "fflate": "0.8.4",
     "libphonenumber-js": "1.13.19",
-    "teleproto": "1.237.0",
-    "mediabunny": "1.66.8"
+    "mediabunny": "1.66.8",
+    "teleproto": "1.237.0"
   },
   "private": true
 }
